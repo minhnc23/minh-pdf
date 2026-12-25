@@ -30,9 +30,9 @@ make test                  # kiểm thử lõi, cần python3 và reportlab
 
 1. Sửa số phiên bản ở cả hai dạng trong `src/version.h`.
 2. Viết ghi chú vào `notes/vX.Y.Z.md`; nội dung này hiện trong hộp thoại cập nhật.
-3. Commit, rồi `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+3. Commit và đẩy lên `main`.
 
-GitHub Actions sẽ build, kiểm thử và tạo bản phát hành. Phần mềm kiểm tra mỗi ngày một lần và chỉ cài khi người dùng đồng ý, sau khi file tải về khớp mã SHA-256 do GitHub công bố.
+GitHub Actions sẽ build, kiểm thử và tự tạo bản phát hành nếu phiên bản đó chưa có. Phần mềm kiểm tra mỗi ngày một lần và chỉ cài khi người dùng đồng ý, sau khi file tải về khớp mã SHA-256 do GitHub công bố.
 
 ## Giấy phép thành phần
 
