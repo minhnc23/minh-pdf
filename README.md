@@ -10,20 +10,23 @@ Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit).
 - **Tìm và sao chép:** tìm tiếng Việt có dấu hoặc không dấu, chọn chữ qua nhiều trang, chụp vùng thành ảnh.
 - **Chú thích:** tô sáng, gạch chân, gạch ngang, gạch sóng, ghi chú, chữ, bút vẽ, hình, mũi tên, ảnh, chữ ký vẽ tay, tẩy, hoàn tác.
 - **Biểu mẫu:** điền ô chữ, ô chọn; làm phẳng.
-- **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép, ảnh sang PDF.
+- **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép.
+- **Scan sang PDF:** chọn hoặc kéo thả nhiều ảnh, TIFF nhiều trang; làm sạch nền giấy, đen trắng, khổ A4.
+- **Nhận dạng chữ (OCR):** tiếng Việt và tiếng Anh, chạy ngay trên máy, không gửi file đi đâu; trang scan tìm và sao chép chữ được.
 - **Khác:** in, xuất PNG và chữ, file đính kèm, bỏ mật khẩu (khi có quyền), đo khoảng cách.
 
-Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, OCR, biểu mẫu XFA và JavaScript. Khi ghép hoặc trích trang có biểu mẫu, các ô vẫn hiện nhưng không điền tiếp được trong file mới.
+Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, biểu mẫu XFA và JavaScript. Khi ghép hoặc trích trang có biểu mẫu, các ô vẫn hiện nhưng không điền tiếp được trong file mới.
 
 ## Build
 
 Trên Ubuntu 24.04:
 
 ```sh
-sudo apt install g++-mingw-w64-x86-64-posix nsis wine fonts-liberation
+sudo apt install g++-mingw-w64-x86-64-posix nsis wine cmake ninja-build fonts-liberation
 sh tools/get_pdfium.sh     # tải PDFium, kiểm tra SHA-256
+sh tools/get_ocr.sh        # dựng Tesseract, khoảng 2 phút
 make installer             # dist/MinhPDF-<phiên bản>-Setup.exe
-make test                  # kiểm thử lõi, cần python3 và reportlab
+make test                  # kiểm thử lõi, cần python3, reportlab và pillow
 ```
 
 ## Phát hành bản mới
@@ -36,4 +39,4 @@ GitHub Actions sẽ build, kiểm thử và tự tạo bản phát hành nếu p
 
 ## Giấy phép thành phần
 
-PDFium (BSD/Apache-2.0) và Lucide (ISC). Xem `THIRD_PARTY.txt`.
+PDFium (BSD/Apache-2.0), Tesseract (Apache-2.0), Leptonica (BSD) và Lucide (ISC). Xem `THIRD_PARTY.txt`.

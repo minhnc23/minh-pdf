@@ -71,6 +71,10 @@ struct AnnotInfo {
 struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; };
 struct Hit { int page = 0, start = 0, count = 0; std::wstring before, match, after; };
 struct LinkInfo { int page = -1; std::string uri; bool ok = false; };
+// Kết quả nhận dạng chữ; toạ độ trong [0,1] theo khung trang, gốc trên trái.
+struct OcrWord { double l, r; std::wstring text; };
+struct OcrLine { RcD box; double base0, base1; std::vector<OcrWord> words; };  // base: chân chữ ở mép trái, mép phải
+struct OcrPage { int page = 0; std::vector<OcrLine> lines; };
 struct SearchOpts { bool matchCase = false, wholeWord = false, ignoreMarks = true; };
 
 class Doc : public std::enable_shared_from_this<Doc> {
@@ -123,6 +127,7 @@ public:
     bool setAnnotText(int page, int index, const std::wstring& text);
     bool moveAnnot(int page, int index, RcD rect);
     bool flatten();
+    bool addTextLayer(const std::vector<OcrPage>& pages);  // chữ vô hình đè lên ảnh scan để tìm và sao chép
 
     // Trang
     bool rotatePages(const std::vector<int>& pages, int quarter);
@@ -130,7 +135,8 @@ public:
     bool movePages(const std::vector<int>& pages, int dest);
     bool insertBlank(int at, double w, double h);
     bool insertFrom(Doc& src, const std::vector<int>& pages, int at);
-    bool insertImagePage(const std::wstring& file, const Pixels& bgra, int at);
+    // Thêm trang ảnh từ dữ liệu JPEG (nhúng nguyên bản) hoặc từ điểm ảnh. img luôn cho biết kích thước.
+    bool insertImagePage(const Bytes& jpeg, const Pixels& img, int at, bool a4);
 
     // Đọc
     std::wstring pageText(int page);
@@ -179,6 +185,8 @@ private:
 };
 
 void pdfInit();
+void cleanScan(Pixels& p, bool blackWhite);
+bool isBilevel(const Pixels& p);
 std::wstring utf8to16(const std::string& s);
 std::string utf16to8(const std::wstring& s);
 bool parsePageRange(const std::wstring& s, int count, std::vector<int>& out);

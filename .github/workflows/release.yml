@@ -18,9 +18,14 @@ jobs:
       - name: Cài công cụ
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix nsis wine wine64 xvfb fonts-dejavu-core fonts-liberation
-          pip install --break-system-packages -q reportlab
+          sudo apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix nsis wine wine64 xvfb cmake ninja-build fonts-dejavu-core fonts-liberation
+          pip install --break-system-packages -q reportlab pillow
       - run: sh tools/get_pdfium.sh
+      - uses: actions/cache@v6
+        with:
+          path: third_party/ocr
+          key: ocr-${{ hashFiles('tools/get_ocr.sh') }}
+      - run: sh tools/get_ocr.sh
       - run: make -j4 installer
       - run: xvfb-run -a make test
       - name: Phát hành nếu là phiên bản mới

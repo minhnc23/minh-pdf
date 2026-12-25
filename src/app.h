@@ -16,7 +16,7 @@
 #define APP_NAME L"Minh PDF"
 
 enum {
-    WM_APP_TILE = WM_APP + 1, WM_APP_SCAN, WM_APP_UPDATE, WM_APP_DOWNLOAD, WM_APP_SPEECH, WM_APP_OPENFILES, WM_APP_LOSTEDIT
+    WM_APP_TILE = WM_APP + 1, WM_APP_SCAN, WM_APP_UPDATE, WM_APP_DOWNLOAD, WM_APP_SPEECH, WM_APP_OPENFILES, WM_APP_LOSTEDIT, WM_APP_OCR
 };
 
 enum class Tool { Select, Hand, Snapshot, Highlight, Underline, Strike, Squiggly, Note, Text, Pen, Eraser, Rect, Ellipse, Line, Arrow, Image, Measure };
@@ -25,7 +25,7 @@ enum Cmd {
     C_FILEMENU = 1000, C_OPEN, C_SAVE, C_SAVEAS, C_PRINT, C_CLOSE, C_EXIT, C_UNDO, C_REDO, C_COPY, C_SELALL, C_DELETE,
     C_FIND, C_FINDNEXT, C_FINDPREV, C_ZOOMIN, C_ZOOMOUT, C_FITW, C_FITP, C_ACTUAL, C_GOTO, C_PREVPAGE, C_NEXTPAGE,
     C_NEXTTAB, C_PREVTAB, C_FULL, C_SIDEBAR, C_RIBBON, C_ESC,
-    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_MERGE, C_IMG2PDF,
+    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_MERGE, C_IMG2PDF, C_OCR,
     C_CONT, C_TWOUP, C_VIEWROT, C_NIGHT, C_SEPIA, C_DARKUI, C_READ, C_EXPIMG, C_EXPTXT, C_ATTACH, C_FLATTEN, C_UNLOCK, C_PROPS,
     C_SETTINGS, C_UPDATE, C_ABOUT, C_EDITANNOT, C_LANG, C_AUTOUPD, C_PRINTFIT, C_DEFAULTAPP, C_CLEARRECENT,
     C_TOOL0 = 1200, C_COLOR0 = 1300, C_COLORMORE = 1320, C_RECENT0 = 1400, C_POPUP0 = 2000
@@ -73,7 +73,10 @@ std::wstring pickSave(const std::wstring& name, const wchar_t* filter, const wch
 std::wstring pickFolder(const std::wstring& title);
 struct MenuItem { int cmd; std::wstring label; bool checked = false; bool enabled = true; };
 int popup(const std::vector<MenuItem>& items, POINT screen, bool alignRight = false);
-bool loadImage(const std::wstring& path, Pixels& out, int* orientation = nullptr, bool metaOnly = false);
+bool loadImage(const std::wstring& path, Pixels& out, int* orientation = nullptr, bool metaOnly = false, int frame = 0);
+int imageFrames(const std::wstring& path);  // số trang trong file ảnh (TIFF nhiều trang), 0 nếu không đọc được
+bool encodeJpeg(const Pixels& p, Bytes& out);
+bool isImageFile(const std::wstring& path);
 bool savePng(const std::wstring& path, const Pixels& p);
 bool drawSignature(HWND owner, Pixels& out);
 void whiteToAlpha(Pixels& p);
@@ -109,6 +112,30 @@ void rendererCancelScan(ScanJob::Kind k, Doc* d);
 struct UpdateInfo { bool ok = false, newer = false, manual = false; std::wstring version, notes, url, sha256, error; };
 void updateCheck(bool manual);
 void updateDownload(const UpdateInfo& u);
+
+// ---- proc.cpp
+struct Child {
+    HANDLE proc = nullptr, in = nullptr, out = nullptr;
+    // env: khối biến môi trường Unicode, rỗng thì kế thừa
+    bool start(const std::wstring& cmdline, const std::wstring& dir, const std::wstring& env = {});
+    bool write(const void* p, size_t n);
+    void closeIn();
+    bool line(std::string& s);  // đọc một dòng, false khi hết
+    void kill();
+    int wait(DWORD ms);
+    Child() = default;
+    Child(const Child&) = delete;
+    ~Child();
+private:
+    std::string buf;
+    size_t scan = 0;
+};
+
+// ---- ocr.cpp
+bool ocrBusy();
+void ocrStart(std::shared_ptr<Doc> d, std::vector<int> pages);
+void ocrStop();
+std::shared_ptr<Doc> ocrMessage(WPARAM w, LPARAM l);
 
 // ---- print.cpp
 void printDoc(std::shared_ptr<Doc> d, int cur, bool fit);
@@ -200,6 +227,7 @@ extern int g_sideWidth;
 void cmd(int id);
 void updateUi();
 void openPath(const std::wstring& p);
+void openMany(const std::vector<std::wstring>& v);  // PDF mở thành thẻ, ảnh được ghép thành một PDF
 void layoutMain();
 void status(const std::wstring& s);
 void openUri(const std::string& u);

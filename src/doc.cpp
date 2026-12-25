@@ -730,6 +730,76 @@ static Bytes subsetFont(const Bytes& f, std::set<unsigned> keep) {
     return r;
 }
 
+bool Doc::addTextLayer(const std::vector<OcrPage>& pages) {
+    PdfLock l;
+    std::set<wchar_t> chars{L' '};
+    for (auto& p : pages) for (auto& s : p.lines) for (auto& w : s.words) chars.insert(w.text.begin(), w.text.end());
+    const int EM = 1000;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HFONT hf = CreateFontW(-EM, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_ONLY_PRECIS, 0, 0, 0, L"Arial");
+    HGDIOBJ old = SelectObject(dc, hf);
+    DWORD n = GetFontData(dc, 0, 0, nullptr, 0);
+    Bytes data(n == GDI_ERROR ? 0 : n);
+    if (!data.empty()) GetFontData(dc, 0, 0, data.data(), n);
+    std::set<unsigned> glyphs;
+    std::map<wchar_t, int> adv;
+    for (wchar_t c : chars) {
+        WORD g = 0xFFFF;
+        SIZE z{};
+        GetGlyphIndicesW(dc, &c, 1, &g, GGI_MARK_NONEXISTING_GLYPHS);
+        if (g == 0xFFFF) continue;  // font không có chữ này
+        GetTextExtentPoint32W(dc, &c, 1, &z);
+        glyphs.insert(g);
+        adv[c] = z.cx;
+    }
+    SelectObject(dc, old);
+    DeleteObject(hf);
+    DeleteDC(dc);
+    if (data.empty()) return false;
+    data = subsetFont(data, glyphs);
+    killFormFocus();
+    pushUndo();
+    FPDF_FONT font = FPDFText_LoadFont(d, data.data(), (uint32_t)data.size(), FPDF_FONT_TRUETYPE, TRUE);
+    bool any = false;
+    for (auto& pg : pages) {
+        FPDF_PAGE p = font ? page(pg.page) : nullptr;
+        if (!p) continue;
+        Affine m = unitToPage(pg.page, 0);
+        PtD z = pageSize(pg.page);
+        bool put = false;
+        for (auto& ln : pg.lines) {
+            const double w = ln.box.r - ln.box.l;
+            if (w <= 0) continue;
+            // Hướng dòng chữ (có thể hơi nghiêng) và cỡ chữ theo chiều cao dòng, tính bằng điểm.
+            double ang = std::atan2((ln.base1 - ln.base0) * z.y, w * z.x), cs = std::cos(ang), sn = std::sin(ang);
+            double size = std::clamp(((ln.box.b - ln.box.t) * z.y - std::abs(ln.base1 - ln.base0) * z.y) / 1.1, 2.0, 400.0);
+            for (auto& wd : ln.words) {
+                std::wstring t;
+                int sum = 0;
+                for (wchar_t c : wd.text) if (auto it = adv.find(c); it != adv.end()) { t += c; sum += it->second; }
+                if (!sum || wd.r <= wd.l) continue;
+                FPDF_PAGEOBJECT o = FPDFPageObj_CreateTextObj(d, font, (float)size);
+                if (!o) continue;
+                FPDFTextObj_SetTextRenderMode(o, FPDF_TEXTRENDERMODE_INVISIBLE);
+                FPDFText_SetText(o, W(t + L" "));
+                double sx = (wd.r - wd.l) * z.x / (sum * size / EM);
+                double y = ln.base0 + (ln.base1 - ln.base0) * (wd.l - ln.box.l) / w;
+                PtD o0 = m.map(wd.l, y), ux = m.map(wd.l + cs / z.x, y + sn / z.y), uy = m.map(wd.l + sn / z.x, y - cs / z.y);
+                FPDFPageObj_Transform(o, (ux.x - o0.x) * sx, (ux.y - o0.y) * sx, uy.x - o0.x, uy.y - o0.y, o0.x, o0.y);
+                FPDFPage_InsertObject(p, o);
+                put = true;
+            }
+        }
+        if (!put || !FPDFPage_GenerateContent(p)) continue;
+        any = true;
+        // Bỏ bản chữ đã đọc trước đó của trang để lần sau đọc lại có chữ mới.
+        if (auto it = pages_.find(pg.page); it != pages_.end() && it->second.t) { FPDFText_ClosePage(it->second.t); it->second.t = nullptr; }
+        touch(pg.page);
+    }
+    if (font) FPDFFont_Close(font);
+    return any;
+}
+
 int Doc::addText(int pg, PtD at, const std::wstring& txt, COLORREF c, double size, int rot) {
     PdfLock l;
     // Lấy dữ liệu font Arial từ Windows để nhúng, bảo đảm hiện đúng tiếng Việt.
@@ -1023,35 +1093,53 @@ bool Doc::insertFrom(Doc& src, const std::vector<int>& v, int at) {
     structureChanged();
     return ok;
 }
-bool Doc::insertImagePage(const std::wstring& f, const Pixels& img, int at) {
-    if (!img.w || !img.h) return false;
+struct JpegSource : FPDF_FILEACCESS { const Bytes* b; };
+bool Doc::insertImagePage(const Bytes& jpeg, const Pixels& img, int at, bool a4) {
+    if (img.w < 1 || img.h < 1) return false;
     PdfLock l;
     killFormFocus();
     if (pageCount()) pushUndo();
     exitForm();
-    // Vừa khổ A4 theo hướng ảnh, không phóng to ảnh nhỏ quá 96 dpi.
-    double W0 = img.w > img.h ? 842 : 595, H0 = img.w > img.h ? 595 : 842;
-    double k = std::min({W0 / img.w, H0 / img.h, 0.75});
-    double w = img.w * k, h = img.h * k;
-    FPDF_PAGE p = FPDFPage_New(d, at, w, h);
+    // Vừa khổ A4 theo hướng ảnh. Nếu lấy khổ theo ảnh thì không phóng ảnh nhỏ quá 96 dpi.
+    double W0 = img.w > img.h ? 841.89 : 595.28, H0 = img.w > img.h ? 595.28 : 841.89;
+    double k = std::min(W0 / img.w, H0 / img.h);
+    if (!a4) k = std::min(k, 0.75);
+    double w = img.w * k, h = img.h * k, pw = a4 ? W0 : w, ph = a4 ? H0 : h;
+    FPDF_PAGE p = FPDFPage_New(d, at, pw, ph);
     bool ok = false;
     if (p) {
         FPDF_PAGEOBJECT o = FPDFPageObj_NewImageObj(d);
-        std::wstring ext = f.size() > 4 ? f.substr(f.find_last_of(L'.') + 1) : L"";
-        for (auto& c : ext) c = towlower(c);
-        if (img.px.empty() && (ext == L"jpg" || ext == L"jpeg")) {
-            HANDLE fh = CreateFileW(f.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-            if (fh != INVALID_HANDLE_VALUE) {
-                FPDF_FILEACCESS fa{GetFileSize(fh, nullptr), &Doc::readBlock, fh};
-                ok = FPDFImageObj_LoadJpegFileInline(&p, 1, o, &fa);
-                CloseHandle(fh);
+        if (!jpeg.empty()) {
+            JpegSource fa;
+            fa.m_FileLen = (unsigned long)jpeg.size();
+            fa.b = &jpeg;
+            fa.m_Param = &fa;
+            fa.m_GetBlock = [](void* q, unsigned long pos, unsigned char* buf, unsigned long n) -> int {
+                const Bytes& b = *static_cast<JpegSource*>(q)->b;
+                if (pos > b.size() || n > b.size() - pos) return 0;
+                memcpy(buf, b.data() + pos, n);
+                return 1;
+            };
+            ok = FPDFImageObj_LoadJpegFileInline(&p, 1, o, &fa);
+            // PDFium không báo lỗi khi dữ liệu hỏng: đối chiếu lại kích thước đọc được.
+            unsigned iw = 0, ih = 0;
+            ok = ok && FPDFImageObj_GetImagePixelSize(o, &iw, &ih) && (int)iw == img.w && (int)ih == img.h;
+        } else if (isBilevel(img)) {  // đen trắng: một kênh xám, nén rất gọn
+            FPDF_BITMAP b = FPDFBitmap_CreateEx(img.w, img.h, FPDFBitmap_Gray, nullptr, 0);
+            if (b) {
+                auto* dst = static_cast<uint8_t*>(FPDFBitmap_GetBuffer(b));
+                int st = FPDFBitmap_GetStride(b);
+                for (int y = 0; y < img.h; ++y)
+                    for (int x = 0; x < img.w; ++x) dst[(size_t)y * st + x] = (uint8_t)img.px[(size_t)y * img.w + x];
+                ok = FPDFImageObj_SetBitmap(&p, 1, o, b);
+                FPDFBitmap_Destroy(b);
             }
         } else if (FPDF_BITMAP b = img.px.empty() ? nullptr : toBitmap(img)) {
             ok = FPDFImageObj_SetBitmap(&p, 1, o, b);
             FPDFBitmap_Destroy(b);
         }
         if (ok) {
-            FPDFPageObj_Transform(o, w, 0, 0, h, 0, 0);
+            FPDFPageObj_Transform(o, w, 0, 0, h, (pw - w) / 2, (ph - h) / 2);
             FPDFPage_InsertObject(p, o);
             FPDFPage_GenerateContent(p);
         } else FPDFPageObj_Destroy(o);

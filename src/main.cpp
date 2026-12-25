@@ -40,7 +40,7 @@ static const std::vector<Item> kTabs[] = {
     {{C_ROTL, IC_rotate_ccw, L"Xoay trái", L"Rotate left", nullptr}, {C_ROTR, IC_rotate_cw, L"Xoay phải", L"Rotate right", nullptr}, {C_DELPAGES, IC_trash_2, L"Xoá trang", L"Delete", nullptr}, kSep,
      {C_INSBLANK, IC_file_plus_2, L"Trang trắng", L"Blank page", nullptr}, {C_INSFILE, IC_file_input, L"Chèn PDF", L"Insert PDF", nullptr}, {C_INSIMG, IC_image, L"Chèn ảnh", L"Insert image", nullptr}, kSep,
      {C_EXTRACT, IC_file_output, L"Trích trang", L"Extract", nullptr}, {C_SPLIT, IC_split, L"Tách file", L"Split", nullptr}, kSep,
-     {C_MERGE, IC_combine, L"Ghép PDF", L"Merge", nullptr}, {C_IMG2PDF, IC_images, L"Ảnh sang PDF", L"Images to PDF", nullptr}},
+     {C_MERGE, IC_combine, L"Ghép PDF", L"Merge", nullptr}, {C_IMG2PDF, IC_images, L"Scan sang PDF", L"Scan to PDF", nullptr}, {C_OCR, IC_scan_text, L"Nhận dạng chữ", L"Recognize text", nullptr}},
     {{C_FITW, IC_move_horizontal, L"Vừa ngang", L"Fit width", L"Ctrl+2"}, {C_FITP, IC_file, L"Vừa trang", L"Fit page", L"Ctrl+0"}, {C_ACTUAL, IC_maximize, L"100%", L"100%", L"Ctrl+1"}, kSep,
      {C_CONT, IC_scroll_text, L"Cuộn liền", L"Continuous", nullptr}, {C_TWOUP, IC_book_open, L"Hai trang", L"Two pages", nullptr}, {C_VIEWROT, IC_rotate_cw, L"Xoay khung", L"Rotate view", nullptr}, kSep,
      {C_NIGHT, IC_moon, L"Trang tối", L"Dark pages", nullptr}, {C_SEPIA, IC_coffee, L"Màu giấy", L"Sepia", nullptr}, {C_DARKUI, IC_palette, L"Giao diện tối", L"Dark theme", nullptr}, kSep,
@@ -74,6 +74,7 @@ static bool checked(int c) {
     case C_DARKUI: return g_dark;
     case C_SIDEBAR: return g_sidePanel >= 0;
     case C_READ: return speakPage >= 0;
+    case C_OCR: return ocrBusy();
     }
     return false;
 }
@@ -493,37 +494,123 @@ static std::wstring baseName() {
     return s.size() > 4 && !_wcsicmp(s.c_str() + s.size() - 4, L".pdf") ? s.substr(0, s.size() - 4) : s;
 }
 static std::wstring safeName(std::wstring s) { for (auto& c : s) if (wcschr(L"\\/:*?\"<>|", c) || c < 32) c = L'_'; return s; }
-static bool addImagePage(Doc& d, const std::wstring& f, int at) {
+static bool readFile(const std::wstring& p, Bytes& out) {
+    HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    LARGE_INTEGER z{};
+    DWORD got = 0;
+    bool ok = h != INVALID_HANDLE_VALUE && GetFileSizeEx(h, &z) && z.QuadPart > 0 && z.QuadPart < (1 << 30);
+    if (ok) { out.resize((size_t)z.QuadPart); ok = ReadFile(h, out.data(), (DWORD)out.size(), &got, nullptr) && got == out.size(); }
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    return ok;
+}
+struct ScanOpts { int look = 0; bool a4 = true; };  // look: 0 giữ nguyên, 1 làm sạch nền, 2 đen trắng
+static bool addImagePage(Doc& d, const std::wstring& f, int frame, const ScanOpts& s) {
     Pixels p;
     int o = 1;
-    if (!loadImage(f, p, &o, true)) return false;
-    // JPEG không xoay thì nhúng nguyên bản để giữ chất lượng và dung lượng.
-    if (o == 1 && d.insertImagePage(f, p, at)) return true;
+    if (!loadImage(f, p, &o, true, frame)) return false;
+    std::wstring ext = f.substr(f.find_last_of(L'.') + 1);
+    for (auto& c : ext) c = towlower(c);
+    Bytes jpg;
+    // JPEG không xoay, không chỉnh màu: nhúng nguyên bản để giữ chất lượng và dung lượng.
+    if (!s.look && o == 1 && (ext == L"jpg" || ext == L"jpeg") && readFile(f, jpg) && d.insertImagePage(jpg, p, d.pageCount(), s.a4)) return true;
+    jpg.clear();
     p = {};
-    return loadImage(f, p) && d.insertImagePage(f, p, at);
+    if (!loadImage(f, p, nullptr, false, frame)) return false;
+    if (s.look) cleanScan(p, s.look == 2);
+    // PNG, GIF giữ không mất dữ liệu; ảnh scan TIFF, BMP nhiều màu thì nén JPEG vì để nguyên rất nặng.
+    bool lossless = !s.look && (ext == L"png" || ext == L"gif");
+    if (!lossless && !isBilevel(p) && !encodeJpeg(p, jpg)) jpg.clear();
+    return d.insertImagePage(jpg, p, d.pageCount(), s.a4);
 }
-static void images(bool intoCurrent) {
-    auto v = pickFiles(false, true);
+// Danh sách đánh số cho hộp thoại, rút gọn nếu quá dài so với màn hình.
+static std::wstring numbered(const std::vector<std::wstring>& v) {
+    std::wstring s;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v.size() > 16 && i == 14) { s += L"…\n"; i = v.size() - 1; }
+        s += std::to_wstring(i + 1) + L". " + v[i] + L"\n";
+    }
+    return s;
+}
+static void images(bool intoCurrent, std::vector<std::wstring> v = {}) {
+    if (v.empty()) v = pickFiles(false, true);
     if (v.empty()) return;
-    Tab* t = tab();
-    auto d = intoCurrent ? t->doc : std::make_shared<Doc>();
-    if (!intoCurrent) d->createEmpty();
-    int at = intoCurrent ? targetPages().back() + 1 : 0, from = at;
+    std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return StrCmpLogicalW(a.c_str(), b.c_str()) < 0; });
+    std::vector<int> frames;
+    std::vector<std::wstring> names;
+    int total = 0;
+    for (auto& f : v) {
+        frames.push_back(imageFrames(f));
+        total += frames.back();
+        names.push_back(f.substr(f.find_last_of(L'\\') + 1) + (frames.back() > 1 ? L" (" + std::to_wstring(frames.back()) + T(L" trang)", L" pages)") : L""));
+    }
+    std::vector<int> order;
+    std::vector<Field> f{{Field::Label, numbered(names), L""}};
+    if (v.size() > 1) f.push_back({Field::Edit, T(L"Thứ tự (ví dụ 2, 1, 3-5):", L"Order (e.g. 2, 1, 3-5):"), L"1-" + std::to_wstring(v.size())});
+    size_t k = f.size();
+    f.push_back({Field::Combo, T(L"Màu sắc:", L"Appearance:"), L"", {T(L"Giữ nguyên", L"Original"), T(L"Làm sạch nền giấy", L"Clean up paper background"), T(L"Đen trắng (nhẹ nhất)", L"Black and white (smallest)")}, std::clamp(regInt(L"ScanLook", 0), 0, 2)});
+    f.push_back({Field::Combo, T(L"Khổ trang:", L"Page size:"), L"", {L"A4", T(L"Theo kích thước ảnh", L"Match the image")}, std::clamp(regInt(L"ScanPage", 0), 0, 1)});
+    f.push_back({Field::Check, T(L"Nhận dạng chữ (OCR) để tìm và sao chép được", L"Recognize text (OCR) so it can be searched"), L"", {}, regInt(L"ScanOcr", 1)});
+    for (;;) {
+        if (!form(hMain, T(L"Chuyển scan/ảnh thành PDF", L"Scans/images to PDF"), f, intoCurrent ? T(L"Chèn", L"Insert") : T(L"Tạo PDF", L"Create PDF"))) return;
+        if (v.size() == 1) { order = {0}; break; }
+        if (parsePageRange(f[1].value, (int)v.size(), order)) break;
+        message(T(L"Thứ tự không hợp lệ.", L"Invalid order."), MB_ICONWARNING);
+    }
+    ScanOpts so{std::max(0, f[k].sel), f[k + 1].sel != 1};
+    regSet(L"ScanLook", so.look);
+    regSet(L"ScanPage", so.a4 ? 0 : 1);
+    const bool ocr = f[k + 2].sel != 0;
+    regSet(L"ScanOcr", ocr);
+    auto d = std::make_shared<Doc>();
+    d->createEmpty();
     std::wstring bad;
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    for (auto& f : v) if (addImagePage(*d, f, at)) ++at; else bad += L"\n" + f;
-    if (at > from) { if (intoCurrent) pagesChanged(from); else openNew(d, T(L"Ảnh ghép", L"Images")); }
-    if (!bad.empty()) message(T(L"Không đọc được các ảnh sau:", L"These images could not be read:") + bad, MB_ICONWARNING);
+    int done = 0;
+    for (int i : order) {
+        if (!frames[i]) bad += L"\n" + names[i];
+        for (int n = 0; n < frames[i]; ++n) {
+            SetCursor(LoadCursor(nullptr, IDC_WAIT));
+            status(T(L"Đang chuyển trang ", L"Converting page ") + std::to_wstring(++done) + (order.size() == v.size() ? L"/" + std::to_wstring(total) : L"") + L"…");
+            UpdateWindow(hStat);
+            if (!addImagePage(*d, v[i], n, so)) bad += L"\n" + names[i] + (frames[i] > 1 ? T(L", trang ", L", page ") + std::to_wstring(n + 1) : L"");
+        }
+    }
+    status(L"");
+    if (int n = d->pageCount()) {
+        if (intoCurrent) {
+            std::vector<int> all;
+            for (int i = 0; i < n; ++i) all.push_back(i);
+            int at = targetPages().back() + 1;
+            if (tab()->doc->insertFrom(*d, all, at)) {
+                pagesChanged(at);
+                for (int& i : all) i += at;
+                if (ocr) ocrStart(tab()->doc, all);
+            }
+        } else {
+            std::wstring t = v[order[0]].substr(v[order[0]].find_last_of(L'\\') + 1);
+            openNew(d, t.substr(0, t.find_last_of(L'.')));
+            status(T(L"Đã tạo PDF. Bấm Lưu để ghi ra file.", L"PDF created. Click Save to write it to a file."));
+            std::vector<int> all;
+            for (int i = 0; i < n; ++i) all.push_back(i);
+            if (ocr) ocrStart(d, all);
+        }
+    }
+    if (!bad.empty()) message(T(L"Không đọc được:", L"Could not read:") + bad, MB_ICONWARNING);
+}
+void openMany(const std::vector<std::wstring>& v) {
+    std::vector<std::wstring> im;
+    for (auto& f : v) if (isImageFile(f)) im.push_back(f); else openPath(f);
+    if (!im.empty()) images(false, im);
 }
 static void merge() {
     auto v = pickFiles(true, true);
     if (v.empty()) return;
     std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return StrCmpLogicalW(a.c_str(), b.c_str()) < 0; });
     // Cho người dùng sắp lại thứ tự bằng cách sửa danh sách.
-    std::wstring s;
-    for (size_t i = 0; i < v.size(); ++i) s += std::to_wstring(i + 1) + L". " + v[i].substr(v[i].find_last_of(L'\\') + 1) + L"\n";
-    std::wstring def;
-    for (size_t i = 0; i < v.size(); ++i) def += (i ? L", " : L"") + std::to_wstring(i + 1);
+    std::vector<std::wstring> names;
+    for (auto& p : v) names.push_back(p.substr(p.find_last_of(L'\\') + 1));
+    std::wstring s = numbered(names), def;
+    if (v.size() > 16) def = L"1-" + std::to_wstring(v.size());
+    else for (size_t i = 0; i < v.size(); ++i) def += (i ? L", " : L"") + std::to_wstring(i + 1);
     std::vector<int> order;
     std::vector<Field> f{{Field::Label, s, L""}, {Field::Edit, T(L"Thứ tự ghép:", L"Order:"), def}};
     do { if (!form(hMain, T(L"Ghép PDF", L"Merge PDFs"), f, T(L"Ghép", L"Merge"))) return; } while (!parsePageRange(f[1].value, (int)v.size(), order) && message(T(L"Thứ tự không hợp lệ.", L"Invalid order."), MB_ICONWARNING));
@@ -769,7 +856,7 @@ void cmd(int id) {
     }
     switch (id) {
     case C_FILEMENU: {
-        std::vector<MenuItem> m{{C_OPEN, T(L"Mở…\tCtrl+O", L"Open…\tCtrl+O")}, {C_SAVE, T(L"Lưu\tCtrl+S", L"Save\tCtrl+S"), false, enabled(C_SAVE)}, {C_SAVEAS, T(L"Lưu thành…\tCtrl+Shift+S", L"Save as…\tCtrl+Shift+S"), false, t != nullptr},
+        std::vector<MenuItem> m{{C_OPEN, T(L"Mở…\tCtrl+O", L"Open…\tCtrl+O")}, {C_IMG2PDF, T(L"Tạo PDF từ scan/ảnh…", L"Create PDF from scans/images…")}, {C_SAVE, T(L"Lưu\tCtrl+S", L"Save\tCtrl+S"), false, enabled(C_SAVE)}, {C_SAVEAS, T(L"Lưu thành…\tCtrl+Shift+S", L"Save as…\tCtrl+Shift+S"), false, t != nullptr},
                                 {C_PRINT, T(L"In…\tCtrl+P", L"Print…\tCtrl+P"), false, t != nullptr}, {C_PROPS, T(L"Thông tin tài liệu\tCtrl+D", L"Properties\tCtrl+D"), false, t != nullptr}, {C_CLOSE, T(L"Đóng thẻ\tCtrl+W", L"Close tab\tCtrl+W"), false, t != nullptr}, {0, L""}};
         for (int i = 0; i < std::min(8, (int)recents.size()); ++i) {
             std::wstring n = recents[i].path.substr(recents[i].path.find_last_of(L'\\') + 1), e;
@@ -892,6 +979,22 @@ void cmd(int id) {
     case C_DARKUI: g_dark = !g_dark; regSet(L"Dark", g_dark); applyTheme(); break;
     case C_READ: readAloud(); break;
     case C_EXPIMG: exportImages(); break;
+    case C_OCR: {
+        if (ocrBusy()) { ocrStop(); break; }
+        std::vector<Field> f{{Field::Label, T(L"Đọc chữ tiếng Việt và tiếng Anh trong trang scan, rồi đặt một lớp chữ ẩn lên trên để tìm, chọn và sao chép. Hình trang giữ nguyên. Chạy ngay trên máy, không gửi file đi đâu.", L"Reads Vietnamese and English text on scanned pages and adds a hidden text layer so you can search, select and copy. Pages look the same. Runs on this computer; nothing is uploaded."), L""},
+                             {Field::Edit, T(L"Trang (ví dụ 1-3, 5):", L"Pages (e.g. 1-3, 5):"), L"1-" + std::to_wstring(t->doc->pageCount())}};
+        std::vector<int> v;
+        while (form(hMain, T(L"Nhận dạng chữ (OCR)", L"Recognize text (OCR)"), f, T(L"Bắt đầu", L"Start"))) {
+            if (parsePageRange(f[1].value, t->doc->pageCount(), v)) {
+                std::sort(v.begin(), v.end());
+                v.erase(std::unique(v.begin(), v.end()), v.end());
+                ocrStart(t->doc, v);
+                break;
+            }
+            message(T(L"Số trang không hợp lệ.", L"Invalid page numbers."), MB_ICONWARNING);
+        }
+        break;
+    }
     case C_EXPTXT: exportText(); break;
     case C_ATTACH: attachments(); break;
     case C_FLATTEN: if (message(T(L"Gộp mọi chú thích và ô nhập liệu vào nội dung trang? Sau khi lưu sẽ không sửa riêng từng chú thích được nữa.", L"Merge all annotations and form fields into the pages? After saving they can no longer be edited."), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) { t->doc->flatten(); pagesChanged(t->cur); } break;
@@ -1091,7 +1194,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         DragFinish(d);
         SetForegroundWindow(h);
-        for (auto& s : v) openPath(s);
+        openMany(v);
         return 0;
     }
     case WM_COPYDATA: {
@@ -1106,12 +1209,20 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (IsIconic(h)) ShowWindow(h, SW_RESTORE);
         SetForegroundWindow(h);
         if (!IsWindowEnabled(h)) return 0;
-        for (size_t a = 0; a < s->size();) { size_t e = s->find(L'\n', a); if (e == std::wstring::npos) e = s->size(); if (e > a) openPath(s->substr(a, e - a)); a = e + 1; }
+        std::vector<std::wstring> v;
+        for (size_t a = 0; a < s->size();) { size_t e = s->find(L'\n', a); if (e == std::wstring::npos) e = s->size(); if (e > a) v.push_back(s->substr(a, e - a)); a = e + 1; }
+        openMany(v);
         return 0;
     }
     case WM_APP_SCAN: sideScanDone((ScanDone*)l); return 0;
     case WM_APP_UPDATE: onUpdate((UpdateInfo*)l); return 0;
     case WM_APP_DOWNLOAD: onDownload(w, (wchar_t*)l); return 0;
+    case WM_APP_OCR:
+        if (auto d = ocrMessage(w, l)) {
+            if (tab() && tab()->doc == d) { viewClearSel(); viewInvalidate(); sideCurPage(); }
+            updateUi();
+        }
+        return 0;
     case WM_APP_SPEECH: {
         SPEVENT e;
         bool end = false;
@@ -1262,6 +1373,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    ocrStop();
     rendererStop();
     if (voice) voice->Release();
     if (!pendingInstaller.empty()) {

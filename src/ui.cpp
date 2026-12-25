@@ -311,12 +311,28 @@ template <class Q> struct Com {
     Q** operator&() { return &p; }
     Q* operator->() { return p; }
 };
-bool loadImage(const std::wstring& f, Pixels& out, int* orient, bool metaOnly) {
+bool isImageFile(const std::wstring& f) {
+    size_t d = f.find_last_of(L'.');
+    if (d == std::wstring::npos) return false;
+    for (const wchar_t* e : {L"png", L"jpg", L"jpeg", L"bmp", L"gif", L"tif", L"tiff"}) if (!_wcsicmp(f.c_str() + d + 1, e)) return true;
+    return false;
+}
+int imageFrames(const std::wstring& f) {
+    Com<IWICImagingFactory> w;
+    Com<IWICBitmapDecoder> d;
+    UINT n = 0;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, (void**)&w)) ||
+        FAILED(w->CreateDecoderFromFilename(f.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &d)) || FAILED(d->GetFrameCount(&n))) return 0;
+    GUID c{};
+    d->GetContainerFormat(&c);
+    return c == GUID_ContainerFormatTiff ? (int)n : std::min(1, (int)n);  // ảnh GIF động chỉ lấy khung đầu
+}
+bool loadImage(const std::wstring& f, Pixels& out, int* orient, bool metaOnly, int frame) {
     Com<IWICImagingFactory> w;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, (void**)&w))) return false;
     Com<IWICBitmapDecoder> d;
     Com<IWICBitmapFrameDecode> fr;
-    if (FAILED(w->CreateDecoderFromFilename(f.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &d)) || FAILED(d->GetFrame(0, &fr))) return false;
+    if (FAILED(w->CreateDecoderFromFilename(f.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &d)) || FAILED(d->GetFrame(frame, &fr))) return false;
     UINT W, H;
     fr->GetSize(&W, &H);
     out.w = W;
@@ -357,6 +373,33 @@ bool savePng(const std::wstring& f, const Pixels& p) {
            SUCCEEDED(e->Initialize(s.p, WICBitmapEncoderNoCache)) && SUCCEEDED(e->CreateNewFrame(&fr, nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) &&
            SUCCEEDED(fr->SetSize(p.w, p.h)) && SUCCEEDED(fr->SetPixelFormat(&pf)) && SUCCEEDED(fr->WritePixels(p.h, p.w * 4, (UINT)p.px.size() * 4, (BYTE*)p.px.data())) &&
            SUCCEEDED(fr->Commit()) && SUCCEEDED(e->Commit());
+}
+bool encodeJpeg(const Pixels& p, Bytes& out) {
+    std::vector<uint8_t> rgb((size_t)p.w * p.h * 3);
+    for (size_t i = 0; i < p.px.size(); ++i) { rgb[i * 3] = (uint8_t)p.px[i]; rgb[i * 3 + 1] = (uint8_t)(p.px[i] >> 8); rgb[i * 3 + 2] = (uint8_t)(p.px[i] >> 16); }
+    Com<IWICImagingFactory> w;
+    Com<IStream> s;
+    Com<IWICBitmapEncoder> e;
+    Com<IWICBitmapFrameEncode> fr;
+    Com<IPropertyBag2> bag;
+    WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_IWICImagingFactory, (void**)&w)) || FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &s)) ||
+        FAILED(w->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &e)) || FAILED(e->Initialize(s.p, WICBitmapEncoderNoCache)) || FAILED(e->CreateNewFrame(&fr, &bag))) return false;
+    PROPBAG2 opt{};
+    opt.pstrName = (LPOLESTR)L"ImageQuality";
+    VARIANT q;
+    VariantInit(&q);
+    q.vt = VT_R4;
+    q.fltVal = 0.85f;
+    if (bag.p) bag->Write(1, &opt, &q);
+    if (FAILED(fr->Initialize(bag.p)) || FAILED(fr->SetSize(p.w, p.h)) || FAILED(fr->SetResolution(96, 96)) || FAILED(fr->SetPixelFormat(&pf)) || pf != GUID_WICPixelFormat24bppBGR ||
+        FAILED(fr->WritePixels(p.h, p.w * 3, (UINT)rgb.size(), rgb.data())) || FAILED(fr->Commit()) || FAILED(e->Commit())) return false;
+    STATSTG st{};
+    if (FAILED(s->Stat(&st, STATFLAG_NONAME))) return false;
+    out.resize((size_t)st.cbSize.QuadPart);
+    LARGE_INTEGER z{};
+    ULONG got = 0;
+    return !out.empty() && SUCCEEDED(s->Seek(z, STREAM_SEEK_SET, nullptr)) && SUCCEEDED(s->Read(out.data(), (ULONG)out.size(), &got)) && got == out.size();
 }
 void whiteToAlpha(Pixels& p) {
     for (auto& c : p.px) {

@@ -377,7 +377,10 @@ static void drawStart(HDC dc, const RECT& c) {
     roundRect(dc, {x, y, x + S(150), y + S(36)}, S(6), th.accent);
     icon(dc, IC_folder_open, x + S(16), y + S(9), S(18), th.accentText);
     text(dc, T(L"Mở file PDF", L"Open a PDF"), {x + S(42), y, x + S(150), y + S(36)}, th.accentText, F_BOLD);
-    text(dc, T(L"hoặc kéo thả file vào đây", L"or drop files here"), {x + S(164), y, x + w, y + S(36)}, th.dim);
+    roundRect(dc, {x + S(160), y, x + S(340), y + S(36)}, S(6), th.field, 255, th.line);
+    icon(dc, IC_scan, x + S(174), y + S(9), S(18), th.accent);
+    text(dc, T(L"Scan/ảnh thành PDF", L"Scans to PDF"), {x + S(200), y, x + S(338), y + S(36)}, th.text, F_BOLD);
+    text(dc, T(L"hoặc kéo thả PDF, ảnh scan vào đây", L"or drop PDFs or scans here"), {x + S(354), y, x + w, y + S(36)}, th.dim);
     y += S(60);
     if (recents.empty()) return;
     text(dc, T(L"Mở gần đây", L"Recent"), {x, y, x + w, y + S(22)}, th.text, F_BOLD);
@@ -391,10 +394,11 @@ static void drawStart(HDC dc, const RECT& c) {
         text(dc, p.substr(0, s), {x + S(34), y + S(21), x + w - S(8), y + S(39)}, th.dim, F_SMALL, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS | DT_NOPREFIX);
     }
 }
-static int startHit(int mx, int my) {  // -2: nút mở, >=0: file gần đây, -1: không trúng
+static int startHit(int mx, int my) {  // -3: nút chuyển scan, -2: nút mở, >=0: file gần đây, -1: không trúng
     RECT c = client();
     int w = std::min((int)c.right - S(60), S(640)), x = (c.right - w) / 2, y = std::max(S(30), (int)c.bottom / 2 - S(230)) + S(76);
     if (mx >= x && mx < x + S(150) && my >= y && my < y + S(36)) return -2;
+    if (mx >= x + S(160) && mx < x + S(340) && my >= y && my < y + S(36)) return -3;
     y += S(88);
     int i = my < y ? -1 : (my - y) / S(44);
     return i >= 0 && i < (int)std::min<size_t>(recents.size(), 8) && mx >= x - S(8) && mx < x + w ? i : -1;
@@ -787,7 +791,7 @@ static void lDown(int x, int y) {
     SetFocus(hView);
     if (!t) {
         int h = startHit(x, y);
-        if (h == -2) cmd(C_OPEN); else if (h >= 0) cmd(C_RECENT0 + h);
+        if (h == -2) cmd(C_OPEN); else if (h == -3) cmd(C_IMG2PDF); else if (h >= 0) cmd(C_RECENT0 + h);
         return;
     }
     if (hEdit) { viewCommitText(); return; }

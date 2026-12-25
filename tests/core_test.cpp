@@ -56,7 +56,34 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(d->deletePages({1}) && d->pageCount() == 2 && !d->deletePages({0, 1}));
     CHECK(d->undo() && d->pageCount() == 3 && d->undo() && d->pageSize(0).x == 595);
     auto n = std::make_shared<Doc>(); CHECK(n->createEmpty() && n->insertFrom(*d, {0, 2}, 0) && n->pageCount() == 2 && n->annots(0).size() == cnt + 1);
-    CHECK(n->insertImagePage(L"x.png", img, 2) && n->pageCount() == 3);
+    CHECK(n->insertImagePage({}, img, 2, false) && n->pageCount() == 3);
+    {   // Ảnh scan: nền loang từ sáng sang tối, có chữ đen và con dấu đỏ
+        Pixels s; s.w = 600; s.h = 848; s.px.resize(600 * 848);
+        auto ink = [](int x, int y) { return y % 40 < 4 && x > 60 && x < 540; }; auto stamp = [](int x, int y) { return x > 400 && x < 460 && y > 700 && y < 740 && (x + y) % 8 < 4; };
+        for (int y = 0; y < 848; ++y) for (int x = 0; x < 600; ++x) { int b = 235 - x / 6 - y / 12; s.px[y * 600 + x] = 0xFF000000u | (stamp(x, y) ? b * 3 / 4 << 16 | b / 6 << 8 | b / 6 : ink(x, y) ? b / 5 * 0x10101u : b * 0x10101u); }
+        Pixels c = s, w = s; cleanScan(c, false); cleanScan(w, true); size_t paper = 0, bad = 0, dark = 0, inks = 0, red = 0, bw = 0;
+        for (int y = 0; y < 848; ++y) for (int x = 0; x < 600; ++x) { uint32_t p = c.px[y * 600 + x] & 0xFFFFFF; if (stamp(x, y)) red += (p >> 16) > (p & 255) + 80; else if (ink(x, y)) { ++inks; dark += (p & 255) < 80; bw += w.px[y * 600 + x] == 0xFF000000u; } else { ++paper; bad += (p & 255) < 245; bw += w.px[y * 600 + x] == 0xFFFFFFFFu; } }
+        printf("     nền lệch %zu/%zu, chữ đậm %zu/%zu, dấu đỏ %zu\n", bad, paper, dark, inks, red);
+        CHECK(bad * 100 < paper && dark * 100 > inks * 98 && red > 1000 && bw * 100 > (paper + inks) * 99); CHECK(isBilevel(w) && !isBilevel(c));
+        Doc q; CHECK(q.createEmpty() && q.insertImagePage({}, w, 0, true) && std::abs(q.pageSize(0).x - 595.28) < .1 && std::abs(q.pageSize(0).y - 841.89) < .1);
+        std::wstring er; CHECK(q.saveTo(dir + L"bw.pdf", false, &er)); GetFileAttributesExW((dir + L"bw.pdf").c_str(), GetFileExInfoStandard, &fa); printf("     bw size=%lu\n", fa.nFileSizeLow); CHECK(fa.nFileSizeLow < 20000);
+        Pixels r2; q.render(0, 595, 842, 0, 0, 595, 842, 0, PageColors::Normal, false, false, r2); CHECK((r2.px[300 * 595 + 30] & 255) > 240 && (r2.px[(int)(842 * 402. / 848) * 595 + 300] & 255) < 100);
+        CHECK(!q.insertImagePage(Bytes{1, 2, 3}, w, 1, true) && q.pageCount() == 1);
+    }
+    {   // Lớp chữ nhận dạng: vô hình, tìm được, đúng vị trí, kể cả trang xoay
+        for (int rot : {0, 1}) {
+            Pixels s; s.w = 600; s.h = 848; s.px.assign(600 * 848, 0xFFFFFFFFu); for (int y = 100; y < 120; ++y) for (int x = 60; x < 300; ++x) s.px[y * 600 + x] = 0xFF202020u;
+            auto q = std::make_shared<Doc>(); CHECK(q->createEmpty() && q->insertImagePage({}, s, 0, true)); if (rot) q->rotatePages({0}, 1); CHECK(q->pageText(0).empty());
+            PtD z = q->pageSize(0); int W0 = (int)z.x, H0 = (int)z.y; Pixels a, b; q->render(0, W0, H0, 0, 0, W0, H0, 0, PageColors::Normal, false, false, a);
+            CHECK(q->addTextLayer({{0, {{{.1, .2, .5, .23}, .224, .226, {{.1, .28, L"Nguyễn"}, {.3, .5, L"đường"}}}, {{.1, .3, .4, .33}, .325, .325, {{.1, .4, L"second"}}}}}}));
+            std::wstring er; CHECK(q->saveTo(dir + L"ocr.pdf", false, &er)); auto r3 = std::make_shared<Doc>(); CHECK(r3->open(dir + L"ocr.pdf", "") == OpenResult::Ok);
+            r3->render(0, W0, H0, 0, 0, W0, H0, 0, PageColors::Normal, false, false, b); CHECK(a.px == b.px);
+            std::wstring t = r3->pageText(0); size_t k = t.find(L"Nguyễn đường"); CHECK(k != std::wstring::npos && t.find(L"second") > k);
+            auto hs = r3->search(0, L"duong", SearchOpts{}); CHECK(hs.size() == 1);
+            if (hs.size() == 1) { auto rc = r3->rangeRects(0, hs[0].start, hs[0].count); Affine iv = r3->unitToPage(0, 0).inverse(); CHECK(!rc.empty()); PtD u = iv.map(rc[0].l, rc[0].t), v = iv.map(rc[0].r, rc[0].b); double x0 = std::min(u.x, v.x), x1 = std::max(u.x, v.x), y0 = std::min(u.y, v.y), y1 = std::max(u.y, v.y); printf("     rot%d %.3f..%.3f, %.3f..%.3f\n", rot, x0, x1, y0, y1); CHECK(std::abs(x0 - .3) < .02 && std::abs(x1 - .5) < .02 && y0 > .18 && y1 < .25); }
+            CHECK(q->undo() && q->pageText(0).empty());
+        }
+    }
     CHECK(n->flatten() && n->annots(0).empty() && n->pageCount() == 3);
     CHECK(n->search(0, L"tieng viet", {}).size() == 1);
     SearchOpts so; so.ignoreMarks = false; CHECK(n->search(0, L"tieng viet", so).empty() && n->search(0, L"TIẾNG VIỆT", so).size() == 1);

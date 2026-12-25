@@ -8,7 +8,7 @@ underline strikethrough spell-check message-square-text type pencil square circl
 eraser rotate-cw rotate-ccw trash-2 file-plus-2 file-output combine images moon sun coffee book-open file maximize
 minimize expand panel-left list-tree messages-square files info refresh-cw volume-2 paperclip ruler chevron-left chevron-right
 chevron-down x plus minus copy layers lock-open split file-text move-horizontal scroll-text file-input palette grid-2x2
-keyboard square-dashed bot settings download""".split()
+keyboard square-dashed bot settings download scan-text""".split()
 
 NUM = re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')
 

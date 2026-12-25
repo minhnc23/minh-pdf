@@ -91,6 +91,8 @@ Section "$(S_MAIN)" SecMain
   SetOverwrite on
   File "..\build\MinhPDF.exe"
   File "${PDFIUM}\bin\pdfium.dll"
+  File "..\build\ocr.exe"
+  File "..\build\vie.traineddata"
   File "..\THIRD_PARTY.txt"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\MinhPDF" "InstallDir" "$INSTDIR"
@@ -137,6 +139,8 @@ Section "Uninstall"
   Call un.WaitClosed
   Delete "$INSTDIR\MinhPDF.exe"
   Delete "$INSTDIR\pdfium.dll"
+  Delete "$INSTDIR\ocr.exe"
+  Delete "$INSTDIR\vie.traineddata"
   Delete "$INSTDIR\THIRD_PARTY.txt"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
