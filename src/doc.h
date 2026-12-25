@@ -68,6 +68,9 @@ struct AnnotInfo {
     double fontSize = 0;
     bool movable = false;
 };
+// Báo phần việc đã xong (0..1, âm: chưa biết) cho giao diện; trả true khi người dùng bấm Dừng. Có thể rỗng.
+extern bool (*g_report)(double);
+inline bool report(double f) { return g_report && g_report(f); }
 struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; double y = -1; std::string uri; };  // y: toạ độ trang, -1 nếu không rõ; page = -1: không trỏ tới trang (uri nếu là liên kết web)
 struct Hit { int page = 0, start = 0, count = 0; std::wstring before, match, after; };
 struct LinkInfo { int page = -1; std::string uri; bool ok = false; };

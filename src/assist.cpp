@@ -273,6 +273,7 @@ void askMessage(LPARAM l) {
 
 static size_t letters(const std::wstring& s) { return std::count_if(s.begin(), s.end(), [](wchar_t c) { return c > 32; }); }
 static std::wstring mark(int p) { return (g_english ? L"\n[p. " : L"\n[tr. ") + std::to_wstring(p + 1) + L"]\n"; }
+static RECT busyBar();
 static void send(const std::wstring& q) {
     Tab* t = tab();
     if (busy || q.empty()) return;
@@ -281,7 +282,7 @@ static void send(const std::wstring& q) {
     std::wstring sel = viewSelText(), body, note;
     const size_t cap = 120000;
     bool all = false;
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    auto pr = std::make_unique<Progress>(T(L"Đang đọc chữ trong tài liệu", L"Reading the document"));
     if (letters(sel) > 1) {
         int a = std::min(t->selP0, t->selP1);
         body = T(L"Đoạn người dùng đang chọn:", L"Passage the user selected:") + mark(a) + sel.substr(0, cap);
@@ -314,6 +315,7 @@ static void send(const std::wstring& q) {
                                 : T(L"Tài liệu dài nên chỉ gửi kèm trang ", L"Long document: only sent pages ") + std::to_wstring(a + 1) + L"–" + std::to_wstring(b) + T(L" trong ", L" of ") + std::to_wstring(n);
         body = T(L"Tài liệu \"", L"Document \"") + t->doc->title + L"\", " + std::to_wstring(n) + T(L" trang. Phần dưới đây là trang ", L" pages. Below are pages ") + std::to_wstring(a + 1) + L"–" + std::to_wstring(b) + L":\n" + body;
     }
+    pr.reset();
     if (!body.empty() && letters(body) < 80 && letters(sel) <= 1 && letters(t->doc->pageText(t->cur)) < 20) {
         if (message(T(L"Tài liệu này là ảnh scan, chưa có chữ để gửi. Nhận dạng chữ (OCR) trước nhé?", L"This document is a scan with no text to send. Recognize its text (OCR) first?"), MB_YESNO | MB_ICONQUESTION) == IDYES) cmd(C_OCR);
         return;
@@ -324,6 +326,11 @@ static void send(const std::wstring& q) {
     say(Msg::User, q);
     if (!note.empty()) say(Msg::Info, note);
     busy = true;
+    SetTimer(hAsk, 77, 80, [](HWND h, UINT, UINT_PTR id, DWORD) {
+        if (!busy) KillTimer(h, id);
+        RECT r = busyBar();
+        InvalidateRect(h, &r, FALSE);
+    });
     streaming = false;
     if (talk && talk->ready) {
         talk->sentAll |= all;
@@ -370,6 +377,7 @@ static void place() {
     MoveWindow(hIn, S(18), h - in - S(38), std::max(10, w - S(36)), in - S(12), TRUE);
     SendMessageW(hIn, WM_SETFONT, (WPARAM)font(F_UI), TRUE);
 }
+static RECT busyBar() { const RECT& s = box[K_SCOPE]; return {s.left + S(8), s.bottom - S(5), s.left + S(110), s.bottom - S(1)}; }
 static void paint() {
     BackBuffer b(hAsk);
     HDC dc = b.dc;
@@ -394,6 +402,7 @@ static void paint() {
     std::wstring sc = busy ? T(L"Đang trả lời…", L"Answering…") : t && t->selP0 >= 0 && viewHasSel() ? T(L"Gửi kèm: đoạn đang chọn", L"Include: selection") : pageOnly ? T(L"Gửi kèm: trang đang xem", L"Include: current page") : T(L"Gửi kèm: cả tài liệu", L"Include: whole document");
     if (hot == K_SCOPE && !busy) roundRect(dc, box[K_SCOPE], S(5), th.hover);
     text(dc, sc, {box[K_SCOPE].left + S(8), box[K_SCOPE].top, box[K_SCOPE].right, box[K_SCOPE].bottom}, th.dim, F_SMALL);
+    if (busy) drawBar(dc, busyBar(), -1);
     roundRect(dc, box[K_SEND], S(6), busy ? th.active : th.accent);
     text(dc, busy ? T(L"Dừng", L"Stop") : T(L"Gửi", L"Send"), box[K_SEND], busy ? th.text : th.accentText, F_BOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }

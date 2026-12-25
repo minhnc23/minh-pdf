@@ -190,6 +190,8 @@ static RECT sliderRect() {
     return {r.right - S(212), 0, r.right - S(92), r.bottom};
 }
 static double sliderPos(double z) { return std::clamp(std::log(z / .1) / std::log(160.0), 0.0, 1.0); }  // 10%..1600%
+struct JobBar { int id; std::wstring text; double frac; };
+static std::vector<JobBar> jobs;
 static void paintStat() {
     BackBuffer b(hStat);
     HDC dc = b.dc;
@@ -204,14 +206,24 @@ static void paintStat() {
         icon(dc, ic, x + S(5), (b.rc.bottom - S(16)) / 2, S(16), on ? th.accent : th.dim);
     };
     RECT s{S(12), 0, b.rc.right / 2 - S(110), b.rc.bottom};
-    if (!t) { text(dc, statusText.empty() ? std::wstring(APP_NAME L" " MP_VERSION_W) : statusText, s, th.dim, F_SMALL); return; }
+    std::wstring note = statusText;
+    if (!jobs.empty()) {
+        const JobBar& j = jobs.front();
+        if (note.empty()) note = j.text;
+        if (j.id == C_OCR) { btn(s.right - S(26), C_OCR, IC_x, T(L"Dừng", L"Stop")); s.right -= S(30); }
+        const int my = b.rc.bottom / 2;
+        if (j.frac > 0) text(dc, std::to_wstring((int)(j.frac * 100)) + L"%", {s.right - S(36), 0, s.right, b.rc.bottom}, th.text, F_SMALL, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        drawBar(dc, {s.right - S(140), my - S(3), s.right - S(40), my + S(4)}, j.frac > 0 ? j.frac : -1);
+        s.right -= S(148);
+    }
+    if (!t) { text(dc, note.empty() ? std::wstring(APP_NAME L" " MP_VERSION_W) : note, s, th.dim, F_SMALL); return; }
     int c = b.rc.right / 2;
     btn(c - S(88), C_PREVPAGE, IC_chevron_left, T(L"Trang trước", L"Previous page"));
     roundRect(dc, {c - S(58), S(4), c - S(6), b.rc.bottom - S(4)}, S(4), th.field, 255, th.line);
     text(dc, L"/ " + std::to_wstring(t->doc->pageCount()), {c, 0, c + S(60), b.rc.bottom}, th.dim);
     btn(c + S(56), C_NEXTPAGE, IC_chevron_right, T(L"Trang sau", L"Next page"));
     PtD z = t->doc->pageSize(t->cur);
-    text(dc, statusText.empty() ? pretty(z.x * 25.4 / 72) + L" × " + pretty(z.y * 25.4 / 72) + L" mm" : statusText, s, th.dim, F_SMALL);
+    text(dc, note.empty() ? pretty(z.x * 25.4 / 72) + L" × " + pretty(z.y * 25.4 / 72) + L" mm" : note, s, th.dim, F_SMALL);
     int r = b.rc.right;
     if (r > S(760)) {
         btn(r - S(330), C_CONT, IC_scroll_text, T(L"Cuộn liền", L"Continuous"), t->cont);
@@ -231,6 +243,12 @@ static void paintStat() {
     text(dc, pretty(t->zoom * 100) + L"%", zr, th.text, F_UI, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
+// Việc chạy nền (nhận dạng chữ, tải bản cập nhật) hiện ở thanh trạng thái kèm phần trăm.
+void statusJob(int id, const std::wstring& s, double frac) {
+    std::erase_if(jobs, [&](const JobBar& j) { return j.id == id; });
+    if (!s.empty()) { jobs.push_back({id, s, frac}); SetTimer(hMain, 6, 80, nullptr); }
+    InvalidateRect(hStat, nullptr, FALSE);
+}
 void status(const std::wstring& s) { statusText = s; InvalidateRect(hStat, nullptr, FALSE); if (!s.empty()) SetTimer(hMain, 3, 8000, nullptr); }
 void updateUi() {
     InvalidateRect(hTop, nullptr, FALSE);
@@ -349,7 +367,8 @@ static std::shared_ptr<Doc> loadDoc(const std::wstring& p) {
     auto d = std::make_shared<Doc>();
     std::string pw;
     for (bool again = false;; again = true) {
-        OpenResult r = d->open(p, pw);
+        OpenResult r;
+        { Progress pr(T(L"Đang mở file", L"Opening")); pr.step(0, 1, p.substr(p.find_last_of(L"\\/") + 1)); report(-1); r = d->open(p, pw); }
         if (r == OpenResult::Ok) return d;
         if (r == OpenResult::Failed) {
             message(GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES ? T(L"Không tìm thấy file:\n", L"File not found:\n") + p : T(L"Không mở được file này. File có thể bị hỏng hoặc không phải PDF:\n", L"This file cannot be opened. It may be damaged or not a PDF:\n") + p, MB_ICONERROR);
@@ -365,9 +384,7 @@ void openPath(const std::wstring& in) {
     std::wstring p = GetFullPathNameW(in.c_str(), 4096, full, nullptr) ? full : in;
     for (size_t i = 0; i < tabs.size(); ++i)
         if (!_wcsicmp(tabs[i]->doc->path.c_str(), p.c_str())) { selectTab((int)i); return; }
-    HCURSOR c = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     auto d = loadDoc(p);
-    SetCursor(c);
     if (!d) {
         if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) { std::erase_if(recents, [&](const Recent& r) { return !_wcsicmp(r.path.c_str(), p.c_str()); }); saveRecents(); viewInvalidate(); }
         return;
@@ -388,6 +405,12 @@ static void openNew(std::shared_ptr<Doc> d, const std::wstring& title) {
     selectTab((int)tabs.size() - 1);
     viewGoto(0);
 }
+static bool saveDoc(Doc& d, const std::wstring& p, bool removeSecurity, std::wstring* e) {
+    Progress pr(T(L"Đang lưu", L"Saving"));
+    pr.step(0, 1, p.substr(p.find_last_of(L"\\/") + 1));
+    report(-1);
+    return d.saveTo(p, removeSecurity, e);
+}
 static bool saveTab(Tab& t, bool as) {
     viewCommitText();
     std::wstring p = t.doc->path;
@@ -400,7 +423,7 @@ static bool saveTab(Tab& t, bool as) {
             if (o.get() != &t && !_wcsicmp(o->doc->path.c_str(), p.c_str())) { message(T(L"File đó đang mở ở thẻ khác. Hãy chọn tên khác.", L"That file is open in another tab. Choose another name."), MB_ICONWARNING); return false; }
     }
     std::wstring e;
-    if (!t.doc->saveTo(p, false, &e)) {
+    if (!saveDoc(*t.doc, p, false, &e)) {
         message(T(L"Không lưu được file. Các thay đổi vẫn còn, bạn có thể lưu với tên khác.\n", L"Could not save. Your changes are kept; try another name.\n") + e, MB_ICONERROR);
         return false;
     }
@@ -495,6 +518,7 @@ static std::wstring baseName() {
     std::wstring s = tab()->doc->title;
     return s.size() > 4 && !_wcsicmp(s.c_str() + s.size() - 4, L".pdf") ? s.substr(0, s.size() - 4) : s;
 }
+static std::wstring pageOf(int i, int n) { return T(L"Trang ", L"Page ") + std::to_wstring(i) + L"/" + std::to_wstring(n); }
 static std::wstring safeName(std::wstring s) { for (auto& c : s) if (wcschr(L"\\/:*?\"<>|", c) || c < 32) c = L'_'; return s; }
 static bool readFile(const std::wstring& p, Bytes& out) {
     HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -567,16 +591,19 @@ static void images(bool intoCurrent, std::vector<std::wstring> v = {}) {
     d->createEmpty();
     std::wstring bad;
     int done = 0;
+    total = 0;
+    for (int i : order) total += frames[i];
+    auto pr = std::make_unique<Progress>(T(L"Đang chuyển ảnh thành PDF", L"Converting images to PDF"), true);
     for (int i : order) {
         if (!frames[i]) bad += L"\n" + names[i];
         for (int n = 0; n < frames[i]; ++n) {
-            SetCursor(LoadCursor(nullptr, IDC_WAIT));
-            status(T(L"Đang chuyển trang ", L"Converting page ") + std::to_wstring(++done) + (order.size() == v.size() ? L"/" + std::to_wstring(total) : L"") + L"…");
-            UpdateWindow(hStat);
+            if (pr->stopped()) return;
+            pr->step(done, total, pageOf(done + 1, total));
+            ++done;
             if (!addImagePage(*d, v[i], n, so)) bad += L"\n" + names[i] + (frames[i] > 1 ? T(L", trang ", L", page ") + std::to_wstring(n + 1) : L"");
         }
     }
-    status(L"");
+    pr.reset();
     if (int n = d->pageCount()) {
         if (intoCurrent) {
             std::vector<int> all;
@@ -618,14 +645,19 @@ static void merge() {
     do { if (!form(hMain, T(L"Ghép PDF", L"Merge PDFs"), f, T(L"Ghép", L"Merge"))) return; } while (!parsePageRange(f[1].value, (int)v.size(), order) && message(T(L"Thứ tự không hợp lệ.", L"Invalid order."), MB_ICONWARNING));
     auto d = std::make_shared<Doc>();
     d->createEmpty();
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    auto pr = std::make_unique<Progress>(T(L"Đang ghép PDF", L"Merging"), true);
+    int done = 0;
     for (int i : order) {
+        if (pr->stopped()) return;
+        pr->step(done, (int)order.size(), std::to_wstring(done + 1) + L"/" + std::to_wstring(order.size()) + L": " + names[i]);
+        ++done;
         auto s2 = loadDoc(v[i]);
         if (!s2) return;
         std::vector<int> all(s2->pageCount());
         for (size_t k = 0; k < all.size(); ++k) all[k] = (int)k;
         if (!d->insertFrom(*s2, all, d->pageCount())) { message(T(L"Không ghép được file:\n", L"Could not merge:\n") + v[i], MB_ICONERROR); return; }
     }
+    pr.reset();
     openNew(d, T(L"File ghép", L"Merged"));
 }
 // Mặc định xoay cả tài liệu; đang chọn trang ở thanh bên thì chỉ xoay các trang đó.
@@ -640,8 +672,7 @@ static void rotate(const std::vector<int>& v, int quarters) {
     Tab* t = tab();
     auto sel = t->thumbSel;
     int c = t->cur, n = (int)v.size();
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    t->doc->rotatePages(v, quarters);
+    { Progress pr(T(L"Đang xoay trang", L"Rotating pages")); pr.step(0, 1); t->doc->rotatePages(v, quarters); }
     pagesChanged(c);
     t->thumbSel = sel;
     sideRefresh();
@@ -692,11 +723,14 @@ static void splitRange() {
         for (auto& o : tabs) open |= !_wcsicmp(o->doc->path.c_str(), p.c_str());
         if (open) { message(T(L"File đó đang mở. Hãy chọn tên khác.", L"That file is open. Choose another name."), MB_ICONWARNING); continue; }
         if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES && message(T(L"Đã có file này. Ghi đè?\n", L"This file exists. Replace it?\n") + p, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) continue;
-        SetCursor(LoadCursor(nullptr, IDC_WAIT));
+        auto pr = std::make_unique<Progress>(T(L"Đang tách file", L"Splitting"));
+        pr->step(0, 1, n + L".pdf");
+        report(-1);
         std::vector<int> v;
         for (int i = a - 1; i < b; ++i) v.push_back(i);
         Doc x;
         if (!x.createEmpty() || !x.insertFrom(*t->doc, v, 0) || !x.saveTo(p, false, &e)) { message(T(L"Không ghi được file:\n", L"Could not write:\n") + p + L"\n" + e, MB_ICONERROR); continue; }
+        pr.reset();
         if (f[4].sel) openPath(p);
         status(T(L"Đã tách ra ", L"Saved ") + p);
         return;
@@ -710,9 +744,11 @@ static void split() {
     if (n < 1) { message(T(L"Số trang không hợp lệ.", L"Invalid number."), MB_ICONWARNING); return; }
     std::wstring dir = pickFolder(T(L"Chọn thư mục để lưu các file", L"Choose a folder for the files"));
     if (dir.empty()) return;
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
     int made = 0, skipped = 0;
-    for (int a = 0; a < total; a += n) {
+    const int parts = (total + n - 1) / n;
+    auto pr = std::make_unique<Progress>(T(L"Đang tách file", L"Splitting"), true);
+    for (int a = 0; a < total && !pr->stopped(); a += n) {
+        pr->step(a / n, parts, std::wstring(T(L"File ", L"File ")) + std::to_wstring(a / n + 1) + L"/" + std::to_wstring(parts));
         std::vector<int> v;
         for (int i = a; i < std::min(total, a + n); ++i) v.push_back(i);
         std::wstring p = dir + L"\\" + safeName(baseName()) + L"_" + std::to_wstring(a + 1) + (v.size() > 1 ? L"-" + std::to_wstring(v.back() + 1) : L"") + L".pdf";
@@ -722,6 +758,7 @@ static void split() {
         if (!d.createEmpty() || !d.insertFrom(*t->doc, v, 0) || !d.saveTo(p, false, &e)) { message(T(L"Không ghi được file:\n", L"Could not write:\n") + p + L"\n" + e, MB_ICONERROR); return; }
         ++made;
     }
+    pr.reset();
     message(T(L"Đã tạo ", L"Created ") + std::to_wstring(made) + T(L" file.", L" files.") + (skipped ? T(L" Bỏ qua ", L" Skipped ") + std::to_wstring(skipped) + T(L" file vì đã có sẵn trong thư mục.", L" that already exist.") : L""));
 }
 static void exportImages() {
@@ -732,9 +769,12 @@ static void exportImages() {
                   {{Field::Combo, T(L"Độ nét:", L"Resolution:"), L"", {L"96 dpi", L"150 dpi", L"300 dpi"}, 1}}, &r)) return;
     std::wstring dir = pickFolder(T(L"Chọn thư mục để lưu ảnh", L"Choose a folder for the images"));
     if (dir.empty()) return;
-    int dpi = r[1].sel == 0 ? 96 : r[1].sel == 1 ? 150 : 300, done = 0;
+    int dpi = r[1].sel == 0 ? 96 : r[1].sel == 1 ? 150 : 300, done = 0, at = 0;
+    auto pr = std::make_unique<Progress>(T(L"Đang xuất ảnh", L"Exporting images"), true);
     for (int i : v) {
-        SetCursor(LoadCursor(nullptr, IDC_WAIT));
+        if (pr->stopped()) break;
+        pr->step(at, (int)v.size(), pageOf(at + 1, (int)v.size()));
+        ++at;
         PtD s = t->doc->pageSize(i);
         Pixels p;
         int w = std::max(1, (int)std::lround(s.x * dpi / 72)), h = std::max(1, (int)std::lround(s.y * dpi / 72));
@@ -746,6 +786,7 @@ static void exportImages() {
         if (!savePng(f, p)) { message(T(L"Không ghi được file:\n", L"Could not write:\n") + f, MB_ICONERROR); return; }
         ++done;
     }
+    pr.reset();
     message(T(L"Đã xuất ", L"Exported ") + std::to_wstring(done) + T(L" ảnh.", L" images."));
 }
 static bool writeFile(const std::wstring& p, const void* d, size_t n) {
@@ -765,8 +806,9 @@ static bool outlineAllowed(Doc& d) {
     return true;
 }
 static bool applyOutline(Tab& t, const std::vector<OutlineItem>& w, const std::wstring& done) {
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    if (!t.doc->setOutline(w)) { message(T(L"Không ghi được bookmark vào file này.", L"Could not write bookmarks to this file."), MB_ICONERROR); return false; }
+    bool ok;
+    { Progress pr(T(L"Đang ghi bookmark", L"Writing bookmarks")); ok = t.doc->setOutline(w); }
+    if (!ok) { message(T(L"Không ghi được bookmark vào file này.", L"Could not write bookmarks to this file."), MB_ICONERROR); return false; }
     t.outlineLoaded = false;
     t.notesStructure = -1;
     t.ann = {};
@@ -850,11 +892,12 @@ static void makeOutline() {
     }
     const bool made = v.empty();
     if (made) {
-        SetCursor(LoadCursor(nullptr, IDC_WAIT));
-        status(T(L"Đang tìm tiêu đề trong tài liệu…", L"Looking for headings…"));
-        UpdateWindow(hStat);
-        v = d->guessOutline();
-        status(L"");
+        {
+            Progress pr(T(L"Đang tìm tiêu đề trong tài liệu", L"Looking for headings"), true);
+            pr.step(0, 1);
+            v = d->guessOutline();
+            if (pr.stopped()) return;
+        }
         if (v.empty()) {
             int n = 0;
             for (int i = 0; i < std::min(d->pageCount(), 30); ++i) n += d->pageText(i).size() > 20;
@@ -908,8 +951,13 @@ static void exportText() {
     std::wstring p = pickSave(safeName(baseName()) + L".txt", L"Text (*.txt)\0*.txt\0", L"txt");
     if (p.empty()) return;
     std::string s = "\xEF\xBB\xBF";
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    for (int i = 0; i < t->doc->pageCount(); ++i) s += utf16to8(t->doc->pageText(i)) + "\r\n\r\n";
+    auto pr = std::make_unique<Progress>(T(L"Đang xuất chữ", L"Exporting text"), true);
+    for (int i = 0, n = t->doc->pageCount(); i < n; ++i) {
+        if (pr->stopped()) return;
+        pr->step(i, n, pageOf(i + 1, n));
+        s += utf16to8(t->doc->pageText(i)) + "\r\n\r\n";
+    }
+    pr.reset();
     if (writeFile(p, s.data(), s.size())) status(T(L"Đã xuất chữ.", L"Text exported."));
 }
 static void attachments() {
@@ -1180,14 +1228,18 @@ void cmd(int id) {
         std::vector<int> all(s->pageCount());
         for (size_t i = 0; i < all.size(); ++i) all[i] = (int)i;
         int at = targetPages().back() + 1;
-        if (t->doc->insertFrom(*s, all, at)) pagesChanged(at); else message(T(L"Không chèn được file này.", L"Could not insert this file."), MB_ICONERROR);
+        bool ok;
+        { Progress pr(T(L"Đang chèn trang", L"Inserting pages")); ok = t->doc->insertFrom(*s, all, at); }
+        if (ok) pagesChanged(at); else message(T(L"Không chèn được file này.", L"Could not insert this file."), MB_ICONERROR);
         break;
     }
     case C_INSIMG: images(true); break;
     case C_DELPAGES: {
         std::vector<int> v;
         if (!askRange(T(L"Xoá trang", L"Delete pages"), rangeStr(targetPages()), v, T(L"Xoá", L"Delete"))) break;
-        if (!t->doc->deletePages(v)) { message(T(L"Phải giữ lại ít nhất một trang.", L"At least one page must remain."), MB_ICONWARNING); break; }
+        bool ok;
+        { Progress pr(T(L"Đang xoá trang", L"Deleting pages")); ok = t->doc->deletePages(v); }
+        if (!ok) { message(T(L"Phải giữ lại ít nhất một trang.", L"At least one page must remain."), MB_ICONWARNING); break; }
         pagesChanged(std::min(*std::min_element(v.begin(), v.end()), t->doc->pageCount() - 1));
         status(T(L"Đã xoá trang. Ctrl+Z để hoàn tác.", L"Pages deleted. Ctrl+Z to undo."));
         break;
@@ -1196,7 +1248,9 @@ void cmd(int id) {
         std::vector<int> v;
         if (!askRange(T(L"Trích trang ra file mới", L"Extract pages"), rangeStr(targetPages()), v, T(L"Trích", L"Extract"))) break;
         auto d = std::make_shared<Doc>();
-        if (d->createEmpty() && d->insertFrom(*t->doc, v, 0)) openNew(d, baseName() + T(L" - trích", L" - extract"));
+        bool ok;
+        { Progress pr(T(L"Đang trích trang", L"Extracting pages")); ok = d->createEmpty() && d->insertFrom(*t->doc, v, 0); }
+        if (ok) openNew(d, baseName() + T(L" - trích", L" - extract"));
         break;
     }
     case C_SPLIT: splitRange(); break;
@@ -1230,14 +1284,14 @@ void cmd(int id) {
     case C_ADDBM: bookmarkAdd(t->cur, -1, viewSelText()); break;
     case C_EXPTXT: exportText(); break;
     case C_ATTACH: attachments(); break;
-    case C_FLATTEN: if (message(T(L"Gộp mọi chú thích và ô nhập liệu vào nội dung trang? Sau khi lưu sẽ không sửa riêng từng chú thích được nữa.", L"Merge all annotations and form fields into the pages? After saving they can no longer be edited."), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) { t->doc->flatten(); pagesChanged(t->cur); } break;
+    case C_FLATTEN: if (message(T(L"Gộp mọi chú thích và ô nhập liệu vào nội dung trang? Sau khi lưu sẽ không sửa riêng từng chú thích được nữa.", L"Merge all annotations and form fields into the pages? After saving they can no longer be edited."), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) { { Progress pr(T(L"Đang gộp chú thích", L"Flattening")); t->doc->flatten(); } pagesChanged(t->cur); } break;
     case C_UNLOCK: {
         if (FPDF_GetSecurityHandlerRevision(t->doc->d) < 0) { message(T(L"Tài liệu này không có mật khẩu.", L"This document has no password.")); break; }
         // Chỉ chủ tài liệu (mở bằng mật khẩu chủ hoặc được phép sửa) mới gỡ được bảo vệ.
         if (!(FPDF_GetDocPermissions(t->doc->d) & 8)) { message(T(L"Hãy mở file bằng mật khẩu chủ sở hữu trước khi bỏ bảo vệ.", L"Open the file with its owner password first."), MB_ICONWARNING); break; }
         std::wstring p = pickSave(safeName(baseName()) + T(L" - bỏ mật khẩu.pdf", L" - unlocked.pdf"), L"PDF (*.pdf)\0*.pdf\0", L"pdf"), e;
         if (p.empty()) break;
-        if (t->doc->saveTo(p, true, &e)) { remember(*t); status(T(L"Đã lưu bản không có mật khẩu.", L"Saved without a password.")); updateUi(); } else message(e, MB_ICONERROR);
+        if (saveDoc(*t->doc, p, true, &e)) { remember(*t); status(T(L"Đã lưu bản không có mật khẩu.", L"Saved without a password.")); updateUi(); } else message(e, MB_ICONERROR);
         break;
     }
     case C_PROPS: properties(); break;
@@ -1385,15 +1439,15 @@ static void onUpdate(UpdateInfo* p) {
     std::wstring n = u->notes.substr(0, 1200);
     if (message(T(L"Đã có bản ", L"Version ") + u->version + T(L" (đang dùng " MP_VERSION_W L").\n\n", L" is available (you have " MP_VERSION_W L").\n\n") + n + T(L"\n\nTải và cài ngay?", L"\n\nDownload and install now?"), MB_YESNO | MB_ICONQUESTION) != IDYES) return;
     downloading = true;
-    status(T(L"Đang tải bản cập nhật…", L"Downloading the update…"));
+    statusJob(C_UPDATE, T(L"Đang tải bản cập nhật", L"Downloading the update"), 0);
     updateDownload(*u);
 }
 static void onDownload(WPARAM w, wchar_t* s) {
-    if (w <= 100) { statusText = T(L"Đang tải bản cập nhật… ", L"Downloading the update… ") + std::to_wstring(w) + L"%"; InvalidateRect(hStat, nullptr, FALSE); return; }
+    if (w <= 100) { statusJob(C_UPDATE, T(L"Đang tải bản cập nhật", L"Downloading the update"), w / 100.0); return; }
     std::wstring v = s ? s : L"";
     free(s);
     downloading = false;
-    status(L"");
+    statusJob(C_UPDATE, L"", 0);
     if (w == 102) { message(v, MB_ICONERROR); return; }
     if (message(T(L"Đã tải xong. Phần mềm sẽ đóng để cài bản mới rồi tự mở lại.", L"Download complete. The app will close, install the update and reopen."), MB_OKCANCEL) != IDOK) return;
     pendingInstaller = v;
@@ -1466,7 +1520,8 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_TIMER:
-        if (w == 3) { KillTimer(h, 3); if (!downloading) { statusText.clear(); InvalidateRect(hStat, nullptr, FALSE); } }
+        if (w == 3) { KillTimer(h, 3); statusText.clear(); InvalidateRect(hStat, nullptr, FALSE); }
+        if (w == 6) { if (std::any_of(jobs.begin(), jobs.end(), [](const JobBar& j) { return j.frac <= 0; })) InvalidateRect(hStat, nullptr, FALSE); else KillTimer(h, 6); }
         else if (w == 4) { KillTimer(h, 4); updateCheck(false); }
         else if (auto it = formTimers.find((int)w); it != formTimers.end()) { PdfLock k; it->second.first((int)w); }
         else KillTimer(h, w);
@@ -1544,6 +1599,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             return 0;
         }
     }
+    DisableProcessWindowsGhosting();  // đã có thanh tiến trình, không để Windows phủ trắng cửa sổ khi đang bận
     OleInitialize(nullptr);
     INITCOMMONCONTROLSEX ic{sizeof ic, ICC_WIN95_CLASSES};
     InitCommonControlsEx(&ic);

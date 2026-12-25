@@ -94,6 +94,10 @@ void ocrStop() {
     std::lock_guard g(job->m);
     for (Child* c : job->kids) c->kill();
 }
+static void showJob(int done) {
+    const int n = (int)job->pages.size();
+    statusJob(C_OCR, T(L"Đang nhận dạng chữ: ", L"Recognizing text: ") + std::to_wstring(done) + L"/" + std::to_wstring(n) + T(L" trang", L" pages"), (double)done / n);
+}
 void ocrStart(std::shared_ptr<Doc> d, std::vector<int> pages) {
     if (job) return;
     if (GetFileAttributesW((appDir() + L"\\ocr.exe").c_str()) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW((appDir() + L"\\vie.traineddata").c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -102,11 +106,17 @@ void ocrStart(std::shared_ptr<Doc> d, std::vector<int> pages) {
     }
     // Trang đã có chữ thì bỏ qua để không tạo hai lớp chữ chồng nhau.
     size_t all = pages.size();
-    SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    std::erase_if(pages, [&](int p) {
-        std::wstring s = d->pageText(p);
-        return std::count_if(s.begin(), s.end(), [](wchar_t c) { return c > 32; }) >= 20;
-    });
+    {
+        Progress pr(T(L"Đang tìm trang chưa có chữ", L"Checking which pages need recognition"), true);
+        int k = 0;
+        std::erase_if(pages, [&](int p) {
+            if (pr.stopped()) return false;
+            pr.step(k++, (int)all);
+            std::wstring s = d->pageText(p);
+            return std::count_if(s.begin(), s.end(), [](wchar_t c) { return c > 32; }) >= 20;
+        });
+        if (pr.stopped()) return;
+    }
     if (pages.empty()) {
         message(T(L"Các trang này đã có chữ, có thể tìm và sao chép ngay.", L"These pages already contain text you can search and copy."));
         return;
@@ -120,19 +130,21 @@ void ocrStart(std::shared_ptr<Doc> d, std::vector<int> pages) {
     int n = std::clamp((int)si.dwNumberOfProcessors / 2, 1, 4);
     job->running = n = std::min(n, (int)pages.size());
     for (int i = 0; i < n; ++i) std::thread(worker, job).detach();
-    status(T(L"Đang nhận dạng chữ ", L"Recognizing text on ") + std::to_wstring(pages.size()) + T(L" trang", L" pages") +
-           (all > pages.size() ? T(L" (bỏ qua ", L" (skipping ") + std::to_wstring(all - pages.size()) + T(L" trang đã có chữ)…", L" that already have text)…") : L"…"));
+    status(L"");
+    showJob(0);
+    if (all > pages.size()) status(T(L"Bỏ qua ", L"Skipping ") + std::to_wstring(all - pages.size()) + T(L" trang đã có chữ.", L" pages that already have text."));
     updateUi();
 }
 // Trả về tài liệu vừa được thêm lớp chữ, hoặc rỗng.
 std::shared_ptr<Doc> ocrMessage(WPARAM w, LPARAM l) {
     if (!job) return nullptr;
     if (!w) {
-        if (!job->stop) status(T(L"Đang nhận dạng chữ: ", L"Recognizing text: ") + std::to_wstring(l) + L"/" + std::to_wstring(job->pages.size()) + T(L" trang. Bấm \"Nhận dạng chữ\" để dừng.", L" pages. Click \"Recognize text\" to stop."));
+        if (!job->stop) showJob((int)l);
         return nullptr;
     }
     auto j = std::move(job);
     job = nullptr;
+    statusJob(C_OCR, L"", 0);
     updateUi();
     if (j->doc->closed) { status(L""); return nullptr; }
     if (j->doc->structure != j->structure) {
@@ -141,7 +153,9 @@ std::shared_ptr<Doc> ocrMessage(WPARAM w, LPARAM l) {
     }
     int words = 0, got = (int)j->out.size(), want = (int)j->pages.size();
     for (auto& p : j->out) for (auto& s : p.lines) words += (int)s.words.size();
-    if (words && !j->doc->addTextLayer(j->out)) {
+    bool put = true;
+    if (words) { Progress pr(T(L"Đang ghi lớp chữ", L"Adding the text layer")); put = j->doc->addTextLayer(j->out); }
+    if (!put) {
         message(T(L"Không ghi được lớp chữ vào tài liệu.", L"Could not add the text layer to the document."), MB_ICONERROR);
         return nullptr;
     }

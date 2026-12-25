@@ -329,10 +329,12 @@ void Doc::structureChanged() {
 
 // ---------------------------------------------------------------- lưu / hoàn tác
 
+bool (*g_report)(double);
 struct Writer : FPDF_FILEWRITE {
     HANDLE h = INVALID_HANDLE_VALUE;
     Bytes* out = nullptr;
     size_t limit = SIZE_MAX;
+    size_t done = 0, expect = 0;  // expect: cỡ file ước chừng để báo tiến độ, 0: không báo
     bool ok = true;
 };
 static int writeBlock(FPDF_FILEWRITE* p, const void* data, unsigned long n) {
@@ -345,6 +347,8 @@ static int writeBlock(FPDF_FILEWRITE* p, const void* data, unsigned long n) {
     }
     DWORD put = 0;
     if (!WriteFile(w->h, data, n, &put, nullptr) || put != n) return w->ok = false;
+    w->done += n;
+    if (w->expect) report(std::min(.9, .9 * w->done / w->expect));
     return 1;
 }
 bool Doc::saveBytes(Bytes& out, DWORD flags) {
@@ -377,6 +381,7 @@ bool Doc::saveTo(const std::wstring& f, bool removeSecurity, std::wstring* err) 
     Writer w;
     w.version = 1;
     w.WriteBlock = writeBlock;
+    w.expect = path.empty() ? 0 : fileSize_;
     w.h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (w.h == INVALID_HANDLE_VALUE) {
         if (err) *err = winError(GetLastError());
@@ -1033,8 +1038,11 @@ bool Doc::rotatePages(const std::vector<int>& v, int q) {
     PdfLock l;
     killFormFocus();
     pushUndo();
-    for (int i : v)
+    double n = 0;
+    for (int i : v) {
         if (FPDF_PAGE p = page(i)) FPDFPage_SetRotation(p, ((FPDFPage_GetRotation(p) + q) % 4 + 4) % 4);
+        report(++n / v.size());
+    }
     structureChanged();
     return true;
 }

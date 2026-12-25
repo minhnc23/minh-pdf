@@ -9,7 +9,7 @@ WINE     ?= wine
 VERSION  := $(shell sed -n 's/^\#define MP_VERSION "\(.*\)"/\1/p' src/version.h)
 CXXFLAGS := -std=c++20 -Os -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -Wall -ffunction-sections -fdata-sections -I$(PDFIUM)/include $(EXTRA)
 LIBS     := $(PDFIUM)/lib/pdfium.dll.lib -lgdiplus -lcomctl32 -lcomdlg32 -lshell32 -lshlwapi -lole32 -loleaut32 -luuid -lsapi -lwinhttp -lbcrypt -luxtheme -ldwmapi -lwindowscodecs -lgdi32 -lnormaliz
-SRC      := main view side ui doc outline scan renderer print update proc ocr assist
+SRC      := main view side ui progress doc outline scan renderer print update proc ocr assist
 OBJ      := $(SRC:%=build/%.o)
 
 all: build/MinhPDF.exe build/ocr.exe

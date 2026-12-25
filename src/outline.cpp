@@ -194,6 +194,7 @@ std::vector<OutlineItem> Doc::guessOutline() {
     std::vector<Line> all;
     std::vector<int> tocOf(N, 0);
     for (int p = 0; p < N; ++p) {
+        if (report((double)p / N)) return {};
         auto v = readLines(text(p), p, FPDF_GetPageHeightF(page(p)));
         std::wstring t;
         int k = 0;

@@ -140,7 +140,18 @@ void tip(HWND w, const std::wstring& s) {
     t.lpszText = (LPWSTR)cur.c_str();
     SendMessageW(hTip, TTM_UPDATETIPTEXTW, 0, (LPARAM)&t);
 }
-int message(const std::wstring& s, UINT f) { return MessageBoxW(hMain, s.c_str(), APP_NAME, f); }
+void drawBar(HDC dc, RECT r, double f) {
+    const int w = r.right - r.left, rad = (r.bottom - r.top) / 2;
+    roundRect(dc, r, rad, th.line);
+    int a = 0, b = (int)(w * std::clamp(f, 0.0, 1.0));
+    if (f < 0) {
+        double k = (GetTickCount64() % 1600) / 1600.0 * 1.3 - .3;
+        a = std::max(0, (int)(w * k));
+        b = std::min(w, (int)(w * (k + .3)));
+    }
+    if (b - a > rad) roundRect(dc, {r.left + a, r.top, r.left + b, r.bottom}, rad, th.accent);
+}
+int message(const std::wstring& s, UINT f) { ProgressPause pause; return MessageBoxW(hMain, s.c_str(), APP_NAME, f); }
 
 int popup(const std::vector<MenuItem>& items, POINT p, bool right) {
     HMENU m = CreatePopupMenu();
@@ -209,6 +220,7 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
         RegisterClassW(&c);
         reg = true;
     }
+    ProgressPause pause;
     FormState st;
     st.f = &fs;
     int W = S(std::any_of(fs.begin(), fs.end(), [](const Field& f) { return f.rows > 0; }) ? 620 : 420), pad = S(18), y = pad, cw = W - pad * 2;
@@ -280,6 +292,7 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
     EnableWindow(owner, TRUE);
     DestroyWindow(h);
     SetForegroundWindow(owner);
+    RedrawWindow(owner, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);  // xoá vết hộp thoại trước khi bắt đầu việc nặng
     return st.ok;
 }
 

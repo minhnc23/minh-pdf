@@ -72,6 +72,19 @@ struct Field {
 };
 bool form(HWND owner, const std::wstring& title, std::vector<Field>& f, const std::wstring& ok = L"OK", const std::wstring& cancel = L"");
 void tip(HWND w, const std::wstring& s);  // chuỗi rỗng: ẩn
+void drawBar(HDC dc, RECT r, double frac);  // âm: chưa biết phần trăm, thanh chạy qua lại
+// Thanh tiến trình cho việc chạy trên luồng chính; chỉ hiện khi việc kéo dài. Lồng nhau thì chỉ cái ngoài cùng hiện.
+class Progress {
+public:
+    explicit Progress(const std::wstring& title, bool canStop = false);
+    ~Progress();
+    void step(int i, int n, const std::wstring& text = L"");  // bắt đầu bước i trong n bước
+    bool stopped() const;
+private:
+    struct Impl;
+    std::unique_ptr<Impl> p_;
+};
+struct ProgressPause { ProgressPause(); ~ProgressPause(); void* s_ = nullptr; };  // tạm ẩn khi hỏi người dùng
 int message(const std::wstring& s, UINT flags = MB_ICONINFORMATION);
 std::vector<std::wstring> pickFiles(bool pdf, bool multi);
 std::wstring pickSave(const std::wstring& name, const wchar_t* filter, const wchar_t* ext);
@@ -246,6 +259,7 @@ void bookmarkRename(int index);
 void bookmarkDelete(int index);
 void layoutMain();
 void status(const std::wstring& s);
+void statusJob(int id, const std::wstring& text, double frac);  // việc chạy nền ở thanh trạng thái; text rỗng: xong
 void openUri(const std::string& u);
 struct Recent { std::wstring path; int page = 0; double zoom = 1; int fit = 1; };
 extern std::vector<Recent> recents;
