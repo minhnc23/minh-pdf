@@ -1,0 +1,35 @@
+# Đẩy tag vX.Y.Z: build, kiểm thử, rồi phát hành bộ cài lên GitHub Releases.
+# Phần mềm trên máy người dùng đọc bản phát hành mới nhất ở đây để tự cập nhật.
+name: release
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cài công cụ
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends g++-mingw-w64-x86-64-posix nsis wine wine64 xvfb fonts-dejavu-core fonts-liberation
+          pip install --break-system-packages -q reportlab
+      - name: Kiểm tra tag khớp phiên bản
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^#define MP_VERSION "\(.*\)"/\1/p' src/version.h)"
+      - run: sh tools/get_pdfium.sh
+      - run: make -j4 installer
+      - run: xvfb-run -a make test
+      - name: Phát hành
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f "notes/$GITHUB_REF_NAME.md" ]; then N="notes/$GITHUB_REF_NAME.md"; else N=/dev/null; fi
+          gh release create "$GITHUB_REF_NAME" dist/*-Setup.exe --title "Minh PDF $GITHUB_REF_NAME" --notes-file "$N"

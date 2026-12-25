@@ -1,0 +1,39 @@
+# Minh PDF
+
+Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit). Viết bằng C++ thuần Win32 và PDFium, bộ cài khoảng 3,5 MB.
+
+**Tải về:** [bản mới nhất](https://github.com/minhnc23/minh-pdf/releases/latest). Bộ cài không cần quyền quản trị. Bộ cài chưa có chứng thư ký số nên Windows SmartScreen có thể hiện cảnh báo ở lần cài đầu.
+
+## Tính năng
+
+- **Đọc:** nhiều thẻ, thumbnail, mục lục, cuộn liền hoặc từng trang, hai trang, xoay, toàn màn hình, trang tối và màu giấy, đọc to, nhớ trang đang đọc.
+- **Tìm và sao chép:** tìm tiếng Việt có dấu hoặc không dấu, chọn chữ qua nhiều trang, chụp vùng thành ảnh.
+- **Chú thích:** tô sáng, gạch chân, gạch ngang, gạch sóng, ghi chú, chữ, bút vẽ, hình, mũi tên, ảnh, chữ ký vẽ tay, tẩy, hoàn tác.
+- **Biểu mẫu:** điền ô chữ, ô chọn; làm phẳng.
+- **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép, ảnh sang PDF.
+- **Khác:** in, xuất PNG và chữ, file đính kèm, bỏ mật khẩu (khi có quyền), đo khoảng cách.
+
+Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, OCR, biểu mẫu XFA và JavaScript.
+
+## Build
+
+Trên Ubuntu 24.04:
+
+```sh
+sudo apt install g++-mingw-w64-x86-64-posix nsis wine fonts-liberation
+sh tools/get_pdfium.sh     # tải PDFium, kiểm tra SHA-256
+make installer             # dist/MinhPDF-<phiên bản>-Setup.exe
+make test                  # kiểm thử lõi, cần python3 và reportlab
+```
+
+## Phát hành bản mới
+
+1. Sửa số phiên bản ở cả hai dạng trong `src/version.h`.
+2. Viết ghi chú vào `notes/vX.Y.Z.md`; nội dung này hiện trong hộp thoại cập nhật.
+3. Commit, rồi `git tag vX.Y.Z && git push origin main vX.Y.Z`.
+
+GitHub Actions sẽ build, kiểm thử và tạo bản phát hành. Phần mềm kiểm tra mỗi ngày một lần và chỉ cài khi người dùng đồng ý, sau khi file tải về khớp mã SHA-256 do GitHub công bố.
+
+## Giấy phép thành phần
+
+PDFium (BSD/Apache-2.0) và Lucide (ISC). Xem `THIRD_PARTY.txt`.
