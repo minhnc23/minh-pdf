@@ -66,6 +66,16 @@ int wmain(int argc, wchar_t** argv) {
       auto R = n->rangeRects(0, h[0].start, h[0].count)[0]; int c = n->charAt(0, {R.l + 4, (R.t + R.b) / 2}, false), s, k; n->wordAt(0, c, s, k); CHECK(n->rangeText(0, s, k) == L"Đặng"); }
     if (argc > 2) { // file mẫu: form, mật khẩu, mục lục, liên kết
         std::wstring sd = argv[2]; sd += L"\\";
+        // Trang lấy từ file khác phải giữ nguyên hình chữ sau khi lưu, hoàn tác và lưu lại.
+        for (const wchar_t* name : {L"sample.pdf", L"pw.pdf"}) {
+            Doc src; src.open(sd + name, "bi mat"); Doc m; std::vector<int> all; for (int i = 0; i < src.pageCount(); ++i) all.push_back(i);
+            CHECK(m.createEmpty() && m.insertFrom(src, all, 0) && m.insertFrom(src, all, m.pageCount()));
+            auto same = [&] { bool ok = true; for (int i = 0; i < m.pageCount(); ++i) { if (i % src.pageCount() == 2) continue; /* trang biểu mẫu: PDFium không chép AcroForm nên màu nền ô khác */
+                size_t n = diffPx(D(i % src.pageCount(), src), D(i, m)); if (n) { printf("     trang %d lệch %zu px\n", i, n); ok = false; } } return ok; };
+            CHECK(same()); CHECK(m.saveTo(dir + L"imp.pdf", false, &e) && same());
+            CHECK(m.addText(0, {60, 60}, L"thêm chữ", 0, 12, 0) >= 0 && m.undo() && same());
+            CHECK(m.addText(0, {60, 60}, L"thêm chữ", 0, 12, 0) >= 0 && m.saveTo(dir + L"imp.pdf", false, &e) && m.removeAnnot(0, m.annots(0).back().index) && m.saveTo(dir + L"imp.pdf", false, &e) && same());
+        }
         Doc pw; CHECK(pw.open(sd + L"pw.pdf", "") == OpenResult::Password); CHECK(pw.open(sd + L"pw.pdf", "bi mat") == OpenResult::Ok);
         CHECK(pw.addNote(0, {100, 100}, L"n", 255, 0) >= 0 && pw.saveTo(dir + L"pw2.pdf", false, &e)); Doc p2; CHECK(p2.open(dir + L"pw2.pdf", "") == OpenResult::Password);
         CHECK(pw.saveTo(dir + L"pw3.pdf", true, &e)); Doc p3; CHECK(p3.open(dir + L"pw3.pdf", "") == OpenResult::Ok && p3.annots(0).size() == 1);

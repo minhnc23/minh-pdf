@@ -386,7 +386,7 @@ bool Doc::saveTo(const std::wstring& f, bool removeSecurity, std::wstring* err) 
     DWORD flags = removeSecurity ? FPDF_REMOVE_SECURITY
                   : FPDF_GetSignatureCount(d) > 0 && !path.empty() ? FPDF_INCREMENTAL
                                                                   : FPDF_NO_INCREMENTAL;
-    bool ok = FPDF_SaveAsCopy(d, &w, flags | FPDF_SUBSET_NEW_FONTS) && w.ok;
+    bool ok = FPDF_SaveAsCopy(d, &w, flags) && w.ok;
     DWORD e = GetLastError();
     if (ok && !FlushFileBuffers(w.h)) { ok = false; e = GetLastError(); }
     CloseHandle(w.h);
@@ -449,7 +449,7 @@ void Doc::pushUndo() {
     w.WriteBlock = writeBlock;
     w.out = b.get();
     w.limit = kUndoMaxDoc * 2;
-    if (!FPDF_SaveAsCopy(d, &w, FPDF_NO_INCREMENTAL | FPDF_SUBSET_NEW_FONTS) || !w.ok) { undo_.clear(); return; }
+    if (!FPDF_SaveAsCopy(d, &w, FPDF_NO_INCREMENTAL) || !w.ok) { undo_.clear(); return; }
     undo_.push_back({b, rev_, structure});
     size_t total = 0;
     for (auto& s : undo_) total += s.data->size();
@@ -481,7 +481,7 @@ bool Doc::undo() {
     while (!undo_.empty() && undo_.back().rev == rev_) undo_.pop_back();
     if (undo_.empty()) return false;
     auto b = std::make_shared<Bytes>();
-    if (!saveBytes(*b, FPDF_NO_INCREMENTAL | FPDF_SUBSET_NEW_FONTS)) return false;
+    if (!saveBytes(*b, FPDF_NO_INCREMENTAL)) return false;
     Snapshot cur{b, rev_, structure};
     if (!restore(undo_.back())) return false;
     undo_.pop_back();
@@ -492,7 +492,7 @@ bool Doc::redo() {
     PdfLock l;
     if (redo_.empty()) return false;
     auto b = std::make_shared<Bytes>();
-    if (!saveBytes(*b, FPDF_NO_INCREMENTAL | FPDF_SUBSET_NEW_FONTS)) return false;
+    if (!saveBytes(*b, FPDF_NO_INCREMENTAL)) return false;
     Snapshot cur{b, rev_, structure};
     if (!restore(redo_.back())) return false;
     redo_.pop_back();

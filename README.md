@@ -13,7 +13,7 @@ Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit).
 - **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép, ảnh sang PDF.
 - **Khác:** in, xuất PNG và chữ, file đính kèm, bỏ mật khẩu (khi có quyền), đo khoảng cách.
 
-Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, OCR, biểu mẫu XFA và JavaScript.
+Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, OCR, biểu mẫu XFA và JavaScript. Khi ghép hoặc trích trang có biểu mẫu, các ô vẫn hiện nhưng không điền tiếp được trong file mới.
 
 ## Build
 
