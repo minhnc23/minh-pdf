@@ -58,7 +58,7 @@ static int contentH() {
     }
     return 0;
 }
-static double& scroll() { static double none; Tab* t = tab(); return t && g_sidePanel >= 0 ? t->sideScroll[g_sidePanel] : (none = 0); }
+static double& scroll() { static double none; Tab* t = tab(); return t && g_sidePanel >= 0 && g_sidePanel < 4 ? t->sideScroll[g_sidePanel] : (none = 0); }
 static void setScroll(double y) {
     RECT r = listRect();
     int h = contentH(), v = std::max(1L, r.bottom - r.top);
@@ -194,6 +194,8 @@ void sideLayout() {
     RECT r;
     GetClientRect(hSide, &r);
     MoveWindow(hFind, strip() + S(38), S(45), std::max(10L, r.right - strip() - S(56)), S(19), TRUE);
+    MoveWindow(hAsk, strip(), 0, std::max(10L, r.right - strip()), r.bottom, TRUE);
+    ShowWindow(hAsk, g_sidePanel == 4 ? SW_SHOW : SW_HIDE);
     ShowWindow(hFind, g_sidePanel == 3 ? SW_SHOW : SW_HIDE);
     SendMessageW(hFind, WM_SETFONT, (WPARAM)font(F_UI), TRUE);
 }
@@ -201,7 +203,8 @@ void sideLayout() {
 // ---------------------------------------------------------------- vẽ
 
 static const struct { int ic; const wchar_t *vi, *en; } kPanels[] = {
-    {IC_files, L"Trang", L"Pages"}, {IC_list_tree, L"Mục lục", L"Outline"}, {IC_messages_square, L"Bình luận", L"Comments"}, {IC_search, L"Tìm kiếm", L"Search"}};
+    {IC_files, L"Trang", L"Pages"}, {IC_list_tree, L"Mục lục (bookmark)", L"Bookmarks"}, {IC_messages_square, L"Bình luận", L"Comments"}, {IC_search, L"Tìm kiếm", L"Search"}, {IC_bot, L"Trợ lý (Claude Code)", L"Assistant (Claude Code)"}};
+static const int kCount = 5;  // mục cuối là cửa sổ trợ lý riêng
 static const wchar_t* annotName(const AnnotInfo& a) {
     if (a.kind == "line") return T(L"Đường thẳng", L"Line");
     if (a.kind == "arrow") return T(L"Mũi tên", L"Arrow");
@@ -225,6 +228,7 @@ static std::wstring dateText(const std::wstring& d) {
     if (d.size() < 10 || d.compare(0, 2, L"D:")) return {};
     return d.substr(8, 2) + L"/" + d.substr(6, 2) + L"/" + d.substr(2, 4);
 }
+static RECT makeBtn() { RECT L = listRect(); return {L.left + S(14), L.top + S(38), std::min<LONG>(L.right - S(8), L.left + S(174)), L.top + S(68)}; }
 static std::wstring oneLine(std::wstring s) { for (auto& c : s) if (c < 32) c = L' '; return s; }
 
 static void paint() {
@@ -233,13 +237,13 @@ static void paint() {
     fill(dc, b.rc, th.bar);
     RECT st{0, 0, strip(), b.rc.bottom};
     fill(dc, st, th.bg);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < kCount; ++i) {
         RECT r{S(4), S(6) + i * S(40), strip() - S(4), S(6) + i * S(40) + S(34)};
         if (i == g_sidePanel || i == hotStrip) roundRect(dc, r, S(6), i == g_sidePanel ? th.active : th.hover);
         icon(dc, kPanels[i].ic, r.left + (r.right - r.left - S(20)) / 2, r.top + S(7), S(20), i == g_sidePanel ? th.accent : th.dim);
     }
     fill(dc, {b.rc.right - 1, 0, b.rc.right, b.rc.bottom}, th.line);
-    if (g_sidePanel < 0) return;
+    if (g_sidePanel < 0 || g_sidePanel == 4) return;
     Tab* t = tab();
     RECT L = listRect();
     int x = L.left, w = L.right - L.left, y0 = L.top - (int)scroll(), rh = rowH();
@@ -275,7 +279,12 @@ static void paint() {
         }
     } else if (g_sidePanel == 1) {
         auto rows = outlineRows(*t);
-        if (rows.empty()) empty(T(L"Tài liệu này không có mục lục.", L"This document has no outline."));
+        if (rows.empty()) {
+            text(dc, T(L"Chưa có bookmark.", L"No bookmarks yet."), {x + S(14), L.top + S(8), L.right - S(8), L.top + S(28)}, th.dim);
+            RECT r = makeBtn();
+            roundRect(dc, r, S(6), th.accent);
+            text(dc, T(L"Tạo từ nội dung", L"Create from content"), r, th.accentText, F_BOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
         int cur = -1;
         for (int i : rows) if (t->outline[i].page >= 0 && t->outline[i].page <= t->cur) cur = i;
         for (int n = std::max(0, (int)scroll() / rh); n < (int)rows.size(); ++n) {
@@ -366,7 +375,7 @@ static int optAt(int x, int y) {
 static int rowAt(int x, int y) {
     Tab* t = tab();
     RECT L = listRect();
-    if (!t || g_sidePanel < 0 || x < L.left || x >= L.right || y < L.top) return -1;
+    if (!t || g_sidePanel < 0 || g_sidePanel == 4 || x < L.left || x >= L.right || y < L.top) return -1;
     int yy = y - L.top + (int)scroll();
     if (g_sidePanel == 0) {
         Grid g = grid();
@@ -380,7 +389,7 @@ static void click(int x, int y) {
     Tab* t = tab();
     if (x < strip()) {
         int i = (y - S(6)) / S(40);
-        if (y >= S(6) && i < 4) { sideShow(i == g_sidePanel ? -1 : i); if (i == 3 && g_sidePanel == 3) SetFocus(hFind); }
+        if (y >= S(6) && i < kCount) { sideShow(i == g_sidePanel ? -1 : i); if (i == 3 && g_sidePanel == 3) SetFocus(hFind); if (g_sidePanel == 4) askFocus(); }
         return;
     }
     if (int o = optAt(x, y); o >= 0) {
@@ -407,13 +416,18 @@ static void click(int x, int y) {
         sideRefresh();
         return;
     }
+    if (g_sidePanel == 1 && t->outline.empty()) { RECT r = makeBtn(); if (PtInRect(&r, {x, y})) cmd(C_OUTLINE); return; }
     if (i < 0) return;
     if (g_sidePanel == 1) {
         int k = outlineRows(*t)[i];
         auto& o = t->outline[k];
         int ix = strip() + S(8) + std::min(o.depth, 8) * S(14);
         if (hasKids(*t, k) && x < ix + S(18)) { o.open = !o.open; sideRefresh(); return; }
-        if (o.page >= 0) viewGoto(o.page, 0, true);
+        if (o.page >= 0) {
+            double v = 0;
+            if (o.y >= 0) { PtD u = t->doc->unitToPage(o.page, t->rot).inverse().map(0, o.y); if (t->rot == 0) v = std::clamp(u.y, 0.0, 1.0); }
+            viewGoto(o.page, v, true);
+        }
     } else if (g_sidePanel == 2) {
         AnnotInfo a = t->notes[i];
         PtD u = t->doc->unitToPage(a.page, t->rot).inverse().map(a.rect.l, a.rect.t);
@@ -460,6 +474,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         hFind = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 10, 10, h, (HMENU)1, g_inst, nullptr);
         SendMessageW(hFind, EM_SETCUEBANNER, TRUE, (LPARAM)T(L"Tìm trong tài liệu", L"Find in document"));
         SetWindowSubclass(hFind, findProc, 1, 0);
+        askCreate(h);
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: paint(); return 0;
@@ -505,7 +520,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         TrackMouseEvent(&tm);
         RECT r;
         GetClientRect(h, &r);
-        int s = x < strip() && y >= S(6) && (y - S(6)) / S(40) < 4 ? (y - S(6)) / S(40) : -1, i = rowAt(x, y), o = optAt(x, y);
+        int s = x < strip() && y >= S(6) && (y - S(6)) / S(40) < kCount ? (y - S(6)) / S(40) : -1, i = rowAt(x, y), o = optAt(x, y);
         SetCursor(LoadCursor(nullptr, g_sidePanel >= 0 && x >= r.right - S(5) ? IDC_SIZEWE : IDC_ARROW));
         if (s != hotStrip || i != hot || o != hotOpt) { hotStrip = s; hot = i; hotOpt = o; InvalidateRect(h, nullptr, FALSE); }
         std::wstring tt = s >= 0 ? T(kPanels[s].vi, kPanels[s].en) : L"";

@@ -16,16 +16,16 @@
 #define APP_NAME L"Minh PDF"
 
 enum {
-    WM_APP_TILE = WM_APP + 1, WM_APP_SCAN, WM_APP_UPDATE, WM_APP_DOWNLOAD, WM_APP_SPEECH, WM_APP_OPENFILES, WM_APP_LOSTEDIT, WM_APP_OCR
+    WM_APP_TILE = WM_APP + 1, WM_APP_SCAN, WM_APP_UPDATE, WM_APP_DOWNLOAD, WM_APP_SPEECH, WM_APP_OPENFILES, WM_APP_LOSTEDIT, WM_APP_OCR, WM_APP_ASK
 };
 
-enum class Tool { Select, Hand, Snapshot, Highlight, Underline, Strike, Squiggly, Note, Text, Pen, Eraser, Rect, Ellipse, Line, Arrow, Image, Measure };
+enum class Tool { Select, Hand, Snapshot, Highlight, Underline, Strike, Squiggly, Note, Text, Pen, Eraser, Rect, Ellipse, Line, Arrow, Image, Measure, Area };
 
 enum Cmd {
     C_FILEMENU = 1000, C_OPEN, C_SAVE, C_SAVEAS, C_PRINT, C_CLOSE, C_EXIT, C_UNDO, C_REDO, C_COPY, C_SELALL, C_DELETE,
     C_FIND, C_FINDNEXT, C_FINDPREV, C_ZOOMIN, C_ZOOMOUT, C_FITW, C_FITP, C_ACTUAL, C_GOTO, C_PREVPAGE, C_NEXTPAGE,
     C_NEXTTAB, C_PREVTAB, C_FULL, C_SIDEBAR, C_RIBBON, C_ESC,
-    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_MERGE, C_IMG2PDF, C_OCR,
+    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_MERGE, C_IMG2PDF, C_OCR, C_OUTLINE,
     C_CONT, C_TWOUP, C_VIEWROT, C_NIGHT, C_SEPIA, C_DARKUI, C_READ, C_EXPIMG, C_EXPTXT, C_ATTACH, C_FLATTEN, C_UNLOCK, C_PROPS,
     C_SETTINGS, C_UPDATE, C_ABOUT, C_EDITANNOT, C_LANG, C_AUTOUPD, C_PRINTFIT, C_DEFAULTAPP, C_CLEARRECENT,
     C_TOOL0 = 1200, C_COLOR0 = 1300, C_COLORMORE = 1320, C_RECENT0 = 1400, C_POPUP0 = 2000
@@ -64,6 +64,7 @@ struct Field {
     std::wstring label, value;
     std::vector<std::wstring> options;
     int sel = 0;
+    int rows = 0;  // chiều cao ô nhiều dòng, 0: mặc định
 };
 bool form(HWND owner, const std::wstring& title, std::vector<Field>& f, const std::wstring& ok = L"OK");
 void tip(HWND w, const std::wstring& s);  // chuỗi rỗng: ẩn
@@ -115,7 +116,7 @@ void updateDownload(const UpdateInfo& u);
 
 // ---- proc.cpp
 struct Child {
-    HANDLE proc = nullptr, in = nullptr, out = nullptr;
+    HANDLE proc = nullptr, job = nullptr, in = nullptr, out = nullptr;
     // env: khối biến môi trường Unicode, rỗng thì kế thừa
     bool start(const std::wstring& cmdline, const std::wstring& dir, const std::wstring& env = {});
     bool write(const void* p, size_t n);
@@ -136,6 +137,14 @@ bool ocrBusy();
 void ocrStart(std::shared_ptr<Doc> d, std::vector<int> pages);
 void ocrStop();
 std::shared_ptr<Doc> ocrMessage(WPARAM w, LPARAM l);
+
+// ---- assist.cpp
+extern HWND hAsk;
+void askCreate(HWND parent);
+void askTheme();
+void askFocus();
+void askStop();
+void askMessage(LPARAM l);
 
 // ---- print.cpp
 void printDoc(std::shared_ptr<Doc> d, int cur, bool fit);

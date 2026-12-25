@@ -192,7 +192,7 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
     }
     FormState st;
     st.f = &fs;
-    int W = S(420), pad = S(18), y = pad, cw = W - pad * 2;
+    int W = S(std::any_of(fs.begin(), fs.end(), [](const Field& f) { return f.rows > 0; }) ? 620 : 420), pad = S(18), y = pad, cw = W - pad * 2;
     HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MinhPDFForm", title.c_str(), WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, 0, 0, W, 100, owner, nullptr, g_inst, nullptr);
     SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)&st);
     auto add = [&](const wchar_t* cls, const std::wstring& t, DWORD style, int x, int yy, int w, int hh, int id, DWORD ex = 0) {
@@ -230,9 +230,10 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
             y += S(38);
         } else {
             bool multi = f.type == Field::Multi;
-            int hh = multi ? S(120) : S(26);
+            int hh = multi ? S(f.rows ? f.rows * 17 : 120) : S(26);
             c = add(L"EDIT", f.value, WS_TABSTOP | (multi ? ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL) | (f.type == Field::Pass ? ES_PASSWORD : 0), pad, y, cw, hh, id, WS_EX_CLIENTEDGE);
-            SendMessageW(c, EM_SETSEL, 0, -1);
+            SendMessageW(c, EM_SETLIMITTEXT, 0, 0);
+            SendMessageW(c, EM_SETSEL, 0, f.rows ? 0 : -1);  // danh sách dài: không bôi đen sẵn kẻo gõ nhầm là mất
             y += hh + S(12);
         }
         if (!first) first = c;

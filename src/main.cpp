@@ -33,14 +33,14 @@ static const std::vector<Item> kTabs[] = {
      {TL(Highlight), IC_highlighter, L"Tô sáng", L"Highlight", nullptr}, {TL(Note), IC_message_square_text, L"Ghi chú", L"Note", nullptr}, {TL(Text), IC_type, L"Thêm chữ", L"Add text", nullptr}, {C_SIGN, IC_signature, L"Chữ ký", L"Sign", nullptr}, kSep,
      {C_FITW, IC_move_horizontal, L"Vừa ngang", L"Fit width", L"Ctrl+2"}, {C_FITP, IC_file, L"Vừa trang", L"Fit page", L"Ctrl+0"}},
     {{TL(Select), IC_mouse_pointer_2, L"Chọn", L"Select", L"V"}, kSep,
-     {TL(Highlight), IC_highlighter, L"Tô sáng", L"Highlight", nullptr}, {TL(Underline), IC_underline, L"Gạch chân", L"Underline", nullptr}, {TL(Strike), IC_strikethrough, L"Gạch ngang", L"Strike", nullptr}, {TL(Squiggly), IC_spell_check, L"Gạch sóng", L"Squiggly", nullptr}, kSep,
+     {TL(Highlight), IC_highlighter, L"Tô sáng", L"Highlight", nullptr}, {TL(Area), IC_square_dashed, L"Tô vùng", L"Area", nullptr}, {TL(Underline), IC_underline, L"Gạch chân", L"Underline", nullptr}, {TL(Strike), IC_strikethrough, L"Gạch ngang", L"Strike", nullptr}, {TL(Squiggly), IC_spell_check, L"Gạch sóng", L"Squiggly", nullptr}, kSep,
      {TL(Note), IC_message_square_text, L"Ghi chú", L"Note", nullptr}, {TL(Text), IC_type, L"Thêm chữ", L"Add text", nullptr}, {TL(Pen), IC_pencil, L"Bút vẽ", L"Pen", nullptr}, {TL(Eraser), IC_eraser, L"Tẩy", L"Eraser", nullptr}, kSep,
      {TL(Rect), IC_square, L"Chữ nhật", L"Rectangle", nullptr}, {TL(Ellipse), IC_circle, L"Elip", L"Ellipse", nullptr}, {TL(Line), IC_slash, L"Đường", L"Line", nullptr}, {TL(Arrow), IC_move_up_right, L"Mũi tên", L"Arrow", nullptr}, {TL(Image), IC_image, L"Ảnh", L"Image", nullptr}, {C_SIGN, IC_signature, L"Chữ ký", L"Sign", nullptr}, kSep,
      {C_COLOR0, IC_none, nullptr, nullptr, nullptr}, {C_WIDTH, IC_minus, L"Độ dày", L"Width", nullptr}, {C_FONTSIZE, IC_type, L"Cỡ chữ", L"Font size", nullptr}},
     {{C_ROTL, IC_rotate_ccw, L"Xoay trái", L"Rotate left", nullptr}, {C_ROTR, IC_rotate_cw, L"Xoay phải", L"Rotate right", nullptr}, {C_DELPAGES, IC_trash_2, L"Xoá trang", L"Delete", nullptr}, kSep,
      {C_INSBLANK, IC_file_plus_2, L"Trang trắng", L"Blank page", nullptr}, {C_INSFILE, IC_file_input, L"Chèn PDF", L"Insert PDF", nullptr}, {C_INSIMG, IC_image, L"Chèn ảnh", L"Insert image", nullptr}, kSep,
      {C_EXTRACT, IC_file_output, L"Trích trang", L"Extract", nullptr}, {C_SPLIT, IC_split, L"Tách file", L"Split", nullptr}, kSep,
-     {C_MERGE, IC_combine, L"Ghép PDF", L"Merge", nullptr}, {C_IMG2PDF, IC_images, L"Scan sang PDF", L"Scan to PDF", nullptr}, {C_OCR, IC_scan_text, L"Nhận dạng chữ", L"Recognize text", nullptr}},
+     {C_MERGE, IC_combine, L"Ghép PDF", L"Merge", nullptr}, {C_IMG2PDF, IC_images, L"Scan sang PDF", L"Scan to PDF", nullptr}, {C_OCR, IC_scan_text, L"Nhận dạng chữ", L"Recognize text", nullptr}, {C_OUTLINE, IC_list_tree, L"Tạo bookmark", L"Bookmarks", nullptr}},
     {{C_FITW, IC_move_horizontal, L"Vừa ngang", L"Fit width", L"Ctrl+2"}, {C_FITP, IC_file, L"Vừa trang", L"Fit page", L"Ctrl+0"}, {C_ACTUAL, IC_maximize, L"100%", L"100%", L"Ctrl+1"}, kSep,
      {C_CONT, IC_scroll_text, L"Cuộn liền", L"Continuous", nullptr}, {C_TWOUP, IC_book_open, L"Hai trang", L"Two pages", nullptr}, {C_VIEWROT, IC_rotate_cw, L"Xoay khung", L"Rotate view", nullptr}, kSep,
      {C_NIGHT, IC_moon, L"Trang tối", L"Dark pages", nullptr}, {C_SEPIA, IC_coffee, L"Màu giấy", L"Sepia", nullptr}, {C_DARKUI, IC_palette, L"Giao diện tối", L"Dark theme", nullptr}, kSep,
@@ -149,7 +149,7 @@ static void paintTop() {
             int w = width(it, lab);
             if (!it.cmd) { fill(dc, {x + S(5), y + S(10), x + S(6), y + S(50)}, th.line); x += w; continue; }
             if (it.cmd == C_COLOR0) {
-                bool mk = g_tool == Tool::Highlight || g_tool == Tool::Note;
+                bool mk = g_tool == Tool::Highlight || g_tool == Tool::Area || g_tool == Tool::Note;
                 for (int i = 0; i < 8; ++i) {
                     RECT r{x + S(4) + i % 4 * S(20), y + S(9) + i / 4 * S(21), 0, 0};
                     r.right = r.left + S(17);
@@ -235,6 +235,7 @@ void status(const std::wstring& s) { statusText = s; InvalidateRect(hStat, nullp
 void updateUi() {
     InvalidateRect(hTop, nullptr, FALSE);
     InvalidateRect(hStat, nullptr, FALSE);
+    if (g_sidePanel == 4) InvalidateRect(hAsk, nullptr, FALSE);
     Tab* t = tab();
     ShowWindow(hPage, t ? SW_SHOWNA : SW_HIDE);
     if (t && GetFocus() != hPage) {
@@ -252,7 +253,7 @@ void layoutMain() {
     RECT r;
     GetClientRect(hMain, &r);
     if (r.right <= 0) return;
-    int top = g_full ? 0 : hTabs() + hRib() + hBody(), st = g_full ? 0 : S(30), sw = g_full ? 0 : g_sidePanel >= 0 ? S(g_sideWidth) : S(43);
+    int top = g_full ? 0 : hTabs() + hRib() + hBody(), st = g_full ? 0 : S(30), sw = g_full ? 0 : g_sidePanel == 4 ? S(std::max(g_sideWidth, 340)) : g_sidePanel >= 0 ? S(g_sideWidth) : S(43);
     sw = std::min(sw, (int)r.right / 2);
     ShowWindow(hTop, g_full ? SW_HIDE : SW_SHOWNA);
     ShowWindow(hStat, g_full ? SW_HIDE : SW_SHOWNA);
@@ -272,6 +273,7 @@ static void applyTheme() {
     setTheme(g_dark);
     themeWindow(hMain);
     for (HWND h : {hView, hSide}) SetWindowTheme(h, g_dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    askTheme();
     RedrawWindow(hMain, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
@@ -680,6 +682,82 @@ static bool writeFile(const std::wstring& p, const void* d, size_t n) {
     if (!ok) message(T(L"Không ghi được file:\n", L"Could not write:\n") + p, MB_ICONERROR);
     return ok;
 }
+static POINT below(int id);
+static void makeOutline() {
+    Tab* t = tab();
+    auto d = t->doc;
+    {
+        PdfLock l;
+        if (FPDF_GetSignatureCount(d->d) > 0) { message(T(L"File này có chữ ký số. Thêm bookmark sẽ làm hỏng chữ ký nên không thực hiện.", L"This file is digitally signed. Adding an outline would break the signature, so nothing was changed."), MB_ICONWARNING); return; }
+        if (FPDF_GetSecurityHandlerRevision(d->d) >= 0) { message(T(L"File này có mật khẩu. Hãy dùng Công cụ → Bỏ mật khẩu, mở bản mới rồi tạo bookmark.", L"This file is password protected. Use Tools → Unlock, open the new copy, then create the outline."), MB_ICONWARNING); return; }
+    }
+    std::vector<OutlineItem> v = d->outline();
+    if (!v.empty()) {
+        int c = popup({{C_POPUP0, T(L"Sửa bookmark hiện có…", L"Edit the current outline…")}, {C_POPUP0 + 1, T(L"Tạo lại từ nội dung…", L"Create again from content…")}}, below(C_OUTLINE));
+        if (!c) return;
+        if (c == C_POPUP0 + 1) v.clear();
+    }
+    const bool made = v.empty();
+    if (made) {
+        SetCursor(LoadCursor(nullptr, IDC_WAIT));
+        status(T(L"Đang tìm tiêu đề trong tài liệu…", L"Looking for headings…"));
+        UpdateWindow(hStat);
+        v = d->guessOutline();
+        status(L"");
+        if (v.empty()) {
+            int n = 0;
+            for (int i = 0; i < std::min(d->pageCount(), 30); ++i) n += d->pageText(i).size() > 20;
+            if (!n) {
+                if (message(T(L"Tài liệu này là ảnh scan, chưa có chữ để tìm tiêu đề. Nhận dạng chữ (OCR) trước nhé?", L"This document is a scan with no text. Recognize its text (OCR) first?"), MB_YESNO | MB_ICONQUESTION) == IDYES) cmd(C_OCR);
+                return;
+            }
+        }
+    }
+    // Mỗi mục một dòng: thụt hai dấu cách cho mỗi cấp, số trang ở cuối sau dấu gạch đứng.
+    std::wstring s;
+    for (auto& o : v) s += std::wstring(o.depth * 2, L' ') + o.title + L" | " + std::to_wstring(o.page + 1) + L"\r\n";
+    std::vector<Field> f{{Field::Multi, (v.empty() ? T(L"Không tìm thấy tiêu đề nào, bạn có thể tự nhập. ", L"No headings were found; you can type them in. ") : std::to_wstring(v.size()) + T(L" mục. Xem lại, sửa hoặc xoá dòng thừa. ", L" entries. Review, edit or delete lines. ")) +
+                              std::wstring(T(L"Mỗi dòng một mục: tên | số trang. Thụt đầu dòng 2 dấu cách để thành mục con.", L"One entry per line: title | page. Indent by 2 spaces to nest.")), s}};
+    f[0].rows = 24;
+    while (form(hMain, T(L"Bookmark (mục lục)", L"Bookmarks (outline)"), f, T(L"Tạo bookmark", L"Create"))) {
+        std::vector<OutlineItem> w;
+        std::wstring bad;
+        std::wstring all = f[0].value;
+        std::erase(all, L'\r');
+        for (size_t a = 0; a < all.size() && bad.empty();) {
+            size_t e = std::min(all.find(L'\n', a), all.size());
+            std::wstring ln = all.substr(a, e - a);
+            a = e + 1;
+            size_t in = 0, sp = 0;
+            for (; in < ln.size() && (ln[in] == L' ' || ln[in] == L'\t'); ++in) sp += ln[in] == L'\t' ? 2 : 1;
+            while (!ln.empty() && ln.back() <= 32) ln.pop_back();
+            if (ln.size() <= in) continue;
+            size_t bar = ln.rfind(L'|');
+            OutlineItem o;
+            o.page = bar == std::wstring::npos ? -1 : _wtoi(ln.c_str() + bar + 1) - 1;
+            if (o.page < 0 || o.page >= d->pageCount()) { bad = ln.substr(in); break; }
+            o.title = ln.substr(in, bar > in ? bar - in : 0);
+            while (!o.title.empty() && o.title.back() == L' ') o.title.pop_back();
+            if (o.title.empty()) { bad = ln; break; }
+            o.depth = w.empty() ? 0 : std::min((int)sp / 2, w.back().depth + 1);
+            o.open = o.depth == 0;
+            for (auto& q : v) if (q.page == o.page && q.title == o.title) { o.y = q.y; break; }
+            w.push_back(o);
+        }
+        if (!bad.empty()) { message(T(L"Dòng này thiếu tên hoặc số trang không đúng:\n", L"This line has no title or a wrong page number:\n") + bad, MB_ICONWARNING); continue; }
+        SetCursor(LoadCursor(nullptr, IDC_WAIT));
+        if (!d->setOutline(w)) { message(T(L"Không ghi được bookmark vào file này.", L"Could not write the outline to this file."), MB_ICONERROR); return; }
+        t->outlineLoaded = false;
+        t->notesStructure = -1;
+        t->ann = {};
+        sideShow(1);
+        sideDocChanged();
+        viewInvalidate();
+        updateUi();
+        status(T(L"Đã tạo bookmark. Nhớ bấm Lưu.", L"Outline created. Remember to save."));
+        return;
+    }
+}
 static void exportText() {
     Tab* t = tab();
     std::wstring p = pickSave(safeName(baseName()) + L".txt", L"Text (*.txt)\0*.txt\0", L"txt");
@@ -832,7 +910,7 @@ void cmd(int id) {
     Tab* t = tab();
     if (id >= C_RECENT0 && id < C_RECENT0 + 15) { if (id - C_RECENT0 < (int)recents.size()) openPath(std::wstring(recents[id - C_RECENT0].path)); return; }
     if (id >= C_COLOR0 && id < C_COLOR0 + 8) {
-        (g_tool == Tool::Highlight || g_tool == Tool::Note ? g_markColor : g_color) = kColors[id - C_COLOR0];
+        (g_tool == Tool::Highlight || g_tool == Tool::Area || g_tool == Tool::Note ? g_markColor : g_color) = kColors[id - C_COLOR0];
         regSet(L"Color", (int)g_color);
         regSet(L"MarkColor", (int)g_markColor);
         updateUi();
@@ -881,7 +959,7 @@ void cmd(int id) {
             t->ann = {};
             t->selP0 = -1;
             if (s != t->doc->structure) pagesChanged(std::min(t->cur, t->doc->pageCount() - 1));
-            else { t->notesStructure = -1; sideDocChanged(); viewInvalidate(); updateUi(); }
+            else { t->notesStructure = -1; t->outlineLoaded = false; sideDocChanged(); viewInvalidate(); updateUi(); }
         }
         break;
     }
@@ -920,7 +998,7 @@ void cmd(int id) {
         break;
     case C_COLORMORE: {
         static COLORREF cust[16];
-        bool mk = g_tool == Tool::Highlight || g_tool == Tool::Note;
+        bool mk = g_tool == Tool::Highlight || g_tool == Tool::Area || g_tool == Tool::Note;
         CHOOSECOLORW c{sizeof c, hMain, nullptr, mk ? g_markColor : g_color, cust, CC_FULLOPEN | CC_RGBINIT, 0, nullptr, nullptr};
         if (ChooseColorW(&c)) { (mk ? g_markColor : g_color) = c.rgbResult; regSet(L"Color", (int)g_color); regSet(L"MarkColor", (int)g_markColor); updateUi(); }
         break;
@@ -995,6 +1073,7 @@ void cmd(int id) {
         }
         break;
     }
+    case C_OUTLINE: makeOutline(); break;
     case C_EXPTXT: exportText(); break;
     case C_ATTACH: attachments(); break;
     case C_FLATTEN: if (message(T(L"Gộp mọi chú thích và ô nhập liệu vào nội dung trang? Sau khi lưu sẽ không sửa riêng từng chú thích được nữa.", L"Merge all annotations and form fields into the pages? After saving they can no longer be edited."), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) { t->doc->flatten(); pagesChanged(t->cur); } break;
@@ -1016,7 +1095,7 @@ void cmd(int id) {
     }
     case C_AUTOUPD: autoUpdate = !autoUpdate; regSet(L"AutoUpdate", autoUpdate); break;
     case C_PRINTFIT: printFit = !printFit; regSet(L"PrintFit", printFit); break;
-    case C_LANG: g_english = !g_english; regSet(L"English", g_english); layoutMain(); sideLayout(); RedrawWindow(hMain, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN); break;
+    case C_LANG: g_english = !g_english; regSet(L"English", g_english); layoutMain(); sideLayout(); askTheme(); RedrawWindow(hMain, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN); break;
     case C_DEFAULTAPP: ShellExecuteW(hMain, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOW); break;
     case C_CLEARRECENT: recents.clear(); saveRecents(); viewInvalidate(); break;
     case C_UPDATE: if (downloading) break; status(T(L"Đang kiểm tra bản cập nhật…", L"Checking for updates…")); updateCheck(true); break;
@@ -1217,6 +1296,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_SCAN: sideScanDone((ScanDone*)l); return 0;
     case WM_APP_UPDATE: onUpdate((UpdateInfo*)l); return 0;
     case WM_APP_DOWNLOAD: onDownload(w, (wchar_t*)l); return 0;
+    case WM_APP_ASK: askMessage(l); return 0;
     case WM_APP_OCR:
         if (auto d = ocrMessage(w, l)) {
             if (tab() && tab()->doc == d) { viewClearSel(); viewInvalidate(); sideCurPage(); }
@@ -1322,7 +1402,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     autoUpdate = regInt(L"AutoUpdate", 1);
     printFit = regInt(L"PrintFit", 1);
     ribbonOpen = regInt(L"Ribbon", 1);
-    g_sidePanel = std::clamp(regInt(L"SidePanel", 0), -1, 3);
+    g_sidePanel = std::clamp(regInt(L"SidePanel", 0), -1, 4);
     g_sideWidth = std::clamp(regInt(L"SideWidth", 230), 170, 600);
     g_pageColors = (PageColors)std::clamp(regInt(L"PageColors", 0), 0, 2);
     g_color = (COLORREF)regInt(L"Color", (int)g_color);
@@ -1362,7 +1442,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
             wchar_t c[16] = L"";
             HWND f = GetFocus();
             GetClassNameW(f, c, 16);
-            bool ctrl = GetKeyState(VK_CONTROL) < 0, edit = !_wcsicmp(c, L"Edit");
+            bool ctrl = GetKeyState(VK_CONTROL) < 0, edit = !_wcsicmp(c, L"Edit") || !_wcsnicmp(c, L"RICHEDIT", 8);
             // Trong ô nhập chữ, chỉ nhận phím tắt không trùng thao tác soạn thảo.
             bool own = edit && (!ctrl ? m.wParam < VK_F1 || m.wParam > VK_F12 : wcschr(L"CAZYXV", (wchar_t)m.wParam) != nullptr);
             bool inForm = f == hView && tab() && tab()->doc->focusPage >= 0;
@@ -1373,6 +1453,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    askStop();
     ocrStop();
     rendererStop();
     if (voice) voice->Release();

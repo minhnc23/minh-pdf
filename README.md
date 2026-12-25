@@ -1,6 +1,6 @@
 # Minh PDF
 
-Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit). Viết bằng C++ thuần Win32 và PDFium, bộ cài khoảng 3,5 MB.
+Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit). Viết bằng C++ thuần Win32 và PDFium, bộ cài khoảng 6 MB.
 
 **Tải về:** [bản mới nhất](https://github.com/minhnc23/minh-pdf/releases/latest). Bộ cài không cần quyền quản trị. Bộ cài chưa có chứng thư ký số nên Windows SmartScreen có thể hiện cảnh báo ở lần cài đầu.
 
@@ -8,14 +8,24 @@ Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit).
 
 - **Đọc:** nhiều thẻ, thumbnail, mục lục, cuộn liền hoặc từng trang, hai trang, xoay, toàn màn hình, trang tối và màu giấy, đọc to, nhớ trang đang đọc.
 - **Tìm và sao chép:** tìm tiếng Việt có dấu hoặc không dấu, chọn chữ qua nhiều trang, chụp vùng thành ảnh.
-- **Chú thích:** tô sáng, gạch chân, gạch ngang, gạch sóng, ghi chú, chữ, bút vẽ, hình, mũi tên, ảnh, chữ ký vẽ tay, tẩy, hoàn tác.
+- **Chú thích:** tô sáng chữ hoặc một vùng bất kỳ, gạch chân, gạch ngang, gạch sóng, ghi chú, chữ, bút vẽ, hình, mũi tên, ảnh, chữ ký vẽ tay, tẩy, hoàn tác.
 - **Biểu mẫu:** điền ô chữ, ô chọn; làm phẳng.
 - **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép.
 - **Scan sang PDF:** chọn hoặc kéo thả nhiều ảnh, TIFF nhiều trang; làm sạch nền giấy, đen trắng, khổ A4.
 - **Nhận dạng chữ (OCR):** tiếng Việt và tiếng Anh, chạy ngay trên máy, không gửi file đi đâu; trang scan tìm và sao chép chữ được.
+- **Bookmark:** tự tạo mục lục từ chương, mục, điều, phụ lục hoặc trang mục lục in sẵn; xem lại và sửa trước khi ghi.
+- **Trợ lý:** hỏi, tóm tắt, dịch tài liệu qua Claude Code (xem bên dưới).
 - **Khác:** in, xuất PNG và chữ, file đính kèm, bỏ mật khẩu (khi có quyền), đo khoảng cách.
 
 Chưa có: ký số bằng chứng thư, kiểm tra chữ ký số, đặt mật khẩu, biểu mẫu XFA và JavaScript. Khi ghép hoặc trích trang có biểu mẫu, các ô vẫn hiện nhưng không điền tiếp được trong file mới.
+
+## Trợ lý
+
+Trợ lý gọi [Claude Code](https://code.claude.com/docs/en/setup) do chính người dùng cài và đăng nhập trên máy của mình. Phần mềm không kèm Claude Code, không có bước đăng nhập, không đọc hay lưu thông tin đăng nhập. Nó chỉ chạy khi Claude Code đang đăng nhập bằng tài khoản claude.ai, và dừng nếu phát hiện API key hoặc phần dùng thêm có tính tiền. Muốn chặn hẳn phần dùng thêm, tắt Usage credits trong [cài đặt tài khoản](https://claude.ai/settings/usage).
+
+Khi gửi câu hỏi, chữ trong tài liệu (hoặc đoạn đang chọn) được gửi tới Anthropic. Các tính năng khác, kể cả OCR, chạy hoàn toàn trên máy.
+
+Phần mềm này không do Anthropic làm ra hay bảo trợ. Ai muốn phân phối lại hãy đọc [điều khoản của Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
 
 ## Build
 

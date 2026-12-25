@@ -68,7 +68,7 @@ struct AnnotInfo {
     double fontSize = 0;
     bool movable = false;
 };
-struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; };
+struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; double y = -1; };  // y: toạ độ trang, -1 nếu không rõ
 struct Hit { int page = 0, start = 0, count = 0; std::wstring before, match, after; };
 struct LinkInfo { int page = -1; std::string uri; bool ok = false; };
 // Kết quả nhận dạng chữ; toạ độ trong [0,1] theo khung trang, gốc trên trái.
@@ -146,6 +146,8 @@ public:
     void wordAt(int page, int ch, int& start, int& count);
     LinkInfo linkAt(int page, PtD at);
     std::vector<OutlineItem> outline();
+    std::vector<OutlineItem> guessOutline();  // đoán mục lục từ cỡ chữ, cách đánh số và trang mục lục in sẵn
+    bool setOutline(const std::vector<OutlineItem>& items);  // thay toàn bộ mục lục; tài liệu có mật khẩu thì trả false
     std::vector<Hit> search(int page, const std::wstring& needle, const SearchOpts& o);
     std::wstring meta(const char* tag);
 

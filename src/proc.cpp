@@ -24,9 +24,18 @@ bool Child::start(const std::wstring& cmdline, const std::wstring& dir, const st
              UpdateProcThreadAttribute(si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, list, sizeof list, nullptr, nullptr);
         PROCESS_INFORMATION pi{};
         std::wstring c = cmdline;
-        ok = ok && CreateProcessW(nullptr, c.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
+        ok = ok && CreateProcessW(nullptr, c.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT,
                                   env.empty() ? nullptr : (void*)env.data(), dir.empty() ? nullptr : dir.c_str(), &si.StartupInfo, &pi);
-        if (ok) { CloseHandle(pi.hThread); proc = pi.hProcess; }
+        if (ok) {
+            // Gom vào một nhóm để khi dừng thì mọi tiến trình cháu cũng dừng theo.
+            proc = pi.hProcess;
+            job = CreateJobObjectW(nullptr, nullptr);
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION li{};
+            li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (job) { SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li); AssignProcessToJobObject(job, proc); }
+            ResumeThread(pi.hThread);
+            CloseHandle(pi.hThread);
+        }
         DeleteProcThreadAttributeList(si.lpAttributeList);
     }
     if (ir) CloseHandle(ir);
@@ -68,7 +77,10 @@ bool Child::line(std::string& s) {
         buf.append(t, k);
     }
 }
-void Child::kill() { if (proc) TerminateProcess(proc, 1); }
+void Child::kill() {
+    if (job) TerminateJobObject(job, 1);
+    if (proc) TerminateProcess(proc, 1);
+}
 int Child::wait(DWORD ms) {
     DWORD c = (DWORD)-1;
     if (proc && WaitForSingleObject(proc, ms) == WAIT_OBJECT_0) GetExitCodeProcess(proc, &c);
@@ -77,5 +89,6 @@ int Child::wait(DWORD ms) {
 Child::~Child() {
     closeIn();
     if (out) CloseHandle(out);
+    if (job) CloseHandle(job);
     if (proc) CloseHandle(proc);
 }

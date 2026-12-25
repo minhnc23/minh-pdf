@@ -503,6 +503,9 @@ static void paint() {
             std::vector<PointF> f;
             for (auto& q : penPts) f.push_back({(REAL)q.x, (REAL)q.y});
             if (f.size() > 1) g.DrawLines(&p, f.data(), (INT)f.size());
+        } else if (g_tool == Tool::Area) {
+            SolidBrush br(Color(110, GetRValue(g_markColor), GetGValue(g_markColor), GetBValue(g_markColor)));
+            g.FillRectangle(&br, x, y, w, h);
         } else if (g_tool == Tool::Rect) g.DrawRectangle(&p, x, y, w, h);
         else if (g_tool == Tool::Ellipse) g.DrawEllipse(&p, x, y, w, h);
         else if (g_tool == Tool::Arrow) drawArrow(g, p, dragStart, dragLast, g_width);
@@ -724,6 +727,7 @@ void viewSetTool(Tool x) {
     const wchar_t* s = L"";
     switch (x) {
     case Tool::Highlight: case Tool::Underline: case Tool::Strike: case Tool::Squiggly: s = T(L"Kéo chuột qua đoạn chữ cần đánh dấu. Nhấn Esc để thôi.", L"Drag over text to mark it. Press Esc to stop."); break;
+    case Tool::Area: s = T(L"Kéo chuột thành khung để tô sáng cả vùng, kể cả trang scan hay hình vẽ. Nhấn Esc để thôi.", L"Drag a box to highlight any area, including scans and drawings. Press Esc to stop."); break;
     case Tool::Note: s = T(L"Bấm vào chỗ cần đặt ghi chú.", L"Click where the note should go."); break;
     case Tool::Text: s = T(L"Bấm vào chỗ cần viết chữ. Ctrl+Enter để xong.", L"Click where to type. Ctrl+Enter to finish."); break;
     case Tool::Image: s = T(L"Bấm vào chỗ cần đặt ảnh hoặc chữ ký.", L"Click where to place the image."); break;
@@ -754,7 +758,7 @@ void viewShowHit() {
 // ---------------------------------------------------------------- chuột
 
 static bool markTool() { return g_tool == Tool::Highlight || g_tool == Tool::Underline || g_tool == Tool::Strike || g_tool == Tool::Squiggly; }
-static bool shapeTool() { return g_tool == Tool::Rect || g_tool == Tool::Ellipse || g_tool == Tool::Line || g_tool == Tool::Arrow; }
+static bool shapeTool() { return g_tool == Tool::Rect || g_tool == Tool::Ellipse || g_tool == Tool::Line || g_tool == Tool::Arrow || g_tool == Tool::Area; }
 static int mods() { return (GetKeyState(VK_SHIFT) < 0 ? FWL_EVENTFLAG_ShiftKey : 0) | (GetKeyState(VK_CONTROL) < 0 ? FWL_EVENTFLAG_ControlKey : 0); }
 static double tol() { return S(4) / (tab()->zoom * g_dpi / 72); }
 
@@ -860,6 +864,7 @@ static void lDown(int x, int y) {
 static POINT constrain(int x, int y) {
     if (GetKeyState(VK_SHIFT) >= 0) return {x, y};
     int dx = x - dragStart.x, dy = y - dragStart.y;
+    if (g_tool == Tool::Area) return {x, y};
     if (g_tool == Tool::Rect || g_tool == Tool::Ellipse) {
         int m = std::max(std::abs(dx), std::abs(dy));
         return {dragStart.x + (dx < 0 ? -m : m), dragStart.y + (dy < 0 ? -m : m)};
@@ -1008,6 +1013,17 @@ static void lUp(int x, int y) {
         if (g_tool == Tool::Measure) { if (haveMeasure) status(T(L"Khoảng cách: ", L"Distance: ") + measureText()); break; }
         if (!moved) { viewInvalidate(); break; }
         POINT e = constrain(x, y);
+        if (g_tool == Tool::Area) {
+            // Cắt vùng theo mép trang rồi đổi sang toạ độ trang.
+            Affine m = t->doc->unitToPage(dragPos.page, t->rot), iv = m.inverse();
+            PtD q = posAt(e.x, e.y, dragPos.page).p, a = iv.map(dragPos.p.x, dragPos.p.y), b = iv.map(q.x, q.y);
+            for (double* v : {&a.x, &a.y, &b.x, &b.y}) *v = std::clamp(*v, 0.0, 1.0);
+            a = m.map(a.x, a.y);
+            b = m.map(b.x, b.y);
+            RcD r{std::min(a.x, b.x), std::max(a.y, b.y), std::max(a.x, b.x), std::min(a.y, b.y)};
+            if (r.r - r.l > 1 && r.t - r.b > 1) { t->doc->addMark(dragPos.page, Mark::Highlight, {r}, g_markColor, L""); edited(dragPos.page); }
+            break;
+        }
         Shape s = g_tool == Tool::Rect ? Shape::Rect : g_tool == Tool::Ellipse ? Shape::Ellipse : g_tool == Tool::Line ? Shape::Line : Shape::Arrow;
         t->doc->addShape(dragPos.page, s, {{dragPos.p, posAt(e.x, e.y, dragPos.page).p}}, g_color, g_width);
         edited(dragPos.page);

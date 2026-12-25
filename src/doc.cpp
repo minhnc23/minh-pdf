@@ -1274,7 +1274,12 @@ std::vector<OutlineItem> Doc::outline() {
             FPDF_DEST ds = FPDFBookmark_GetDest(d, b);
             if (!ds)
                 if (FPDF_ACTION ac = FPDFBookmark_GetAction(b); ac && FPDFAction_GetType(ac) == PDFACTION_GOTO) ds = FPDFAction_GetDest(d, ac);
-            if (ds) o.page = FPDFDest_GetDestPageIndex(d, ds);
+            if (ds) {
+                o.page = FPDFDest_GetDestPageIndex(d, ds);
+                FPDF_BOOL hx = 0, hy = 0, hz = 0;
+                FS_FLOAT x = 0, y = 0, z = 0;
+                if (FPDFDest_GetLocationInPage(ds, &hx, &hy, &hz, &x, &y, &z) && hy) o.y = y;
+            }
             o.depth = depth;
             o.open = FPDFBookmark_GetCount(b) > 0;
             v.push_back(o);
