@@ -25,7 +25,7 @@ enum Cmd {
     C_FILEMENU = 1000, C_OPEN, C_SAVE, C_SAVEAS, C_PRINT, C_CLOSE, C_EXIT, C_UNDO, C_REDO, C_COPY, C_SELALL, C_DELETE,
     C_FIND, C_FINDNEXT, C_FINDPREV, C_ZOOMIN, C_ZOOMOUT, C_FITW, C_FITP, C_ACTUAL, C_GOTO, C_PREVPAGE, C_NEXTPAGE,
     C_NEXTTAB, C_PREVTAB, C_FULL, C_SIDEBAR, C_RIBBON, C_ESC,
-    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_MERGE, C_IMG2PDF, C_OCR, C_OUTLINE,
+    C_SIGN, C_WIDTH, C_FONTSIZE, C_ROTL, C_ROTR, C_ROTPAGES, C_INSBLANK, C_INSFILE, C_INSIMG, C_DELPAGES, C_EXTRACT, C_SPLIT, C_SPLITN, C_MERGE, C_IMG2PDF, C_OCR, C_OUTLINE, C_ADDBM, C_RENBM, C_DELBM, C_ASKNAME,
     C_CONT, C_TWOUP, C_VIEWROT, C_NIGHT, C_SEPIA, C_DARKUI, C_READ, C_EXPIMG, C_EXPTXT, C_ATTACH, C_FLATTEN, C_UNLOCK, C_PROPS,
     C_SETTINGS, C_UPDATE, C_ABOUT, C_EDITANNOT, C_LANG, C_AUTOUPD, C_PRINTFIT, C_DEFAULTAPP, C_CLEARRECENT,
     C_TOOL0 = 1200, C_COLOR0 = 1300, C_COLORMORE = 1320, C_RECENT0 = 1400, C_POPUP0 = 2000
@@ -36,6 +36,8 @@ struct Theme {
 };
 extern Theme th;
 extern bool g_dark, g_english;
+extern bool g_askName;  // hỏi tên ngay sau khi thêm chú thích
+void setAskName(bool on);
 extern HINSTANCE g_inst;
 extern HWND hMain, hTop, hSide, hView, hStat;
 extern int g_dpi;
@@ -60,18 +62,20 @@ struct BackBuffer {
     ~BackBuffer();
 };
 struct Field {
-    enum Type { Label, Edit, Pass, Multi, Check, Combo } type;
+    enum Type { Label, Edit, Pass, Multi, Check, Combo, Folder } type;  // Folder: ô nhập kèm nút chọn thư mục
     std::wstring label, value;
     std::vector<std::wstring> options;
     int sel = 0;
     int rows = 0;  // chiều cao ô nhiều dòng, 0: mặc định
+    std::function<std::wstring(const std::vector<std::wstring>&)> derive;  // tính lại nội dung khi ô khác đổi, tới khi người dùng tự sửa ô này
+    bool touched = false;
 };
-bool form(HWND owner, const std::wstring& title, std::vector<Field>& f, const std::wstring& ok = L"OK");
+bool form(HWND owner, const std::wstring& title, std::vector<Field>& f, const std::wstring& ok = L"OK", const std::wstring& cancel = L"");
 void tip(HWND w, const std::wstring& s);  // chuỗi rỗng: ẩn
 int message(const std::wstring& s, UINT flags = MB_ICONINFORMATION);
 std::vector<std::wstring> pickFiles(bool pdf, bool multi);
 std::wstring pickSave(const std::wstring& name, const wchar_t* filter, const wchar_t* ext);
-std::wstring pickFolder(const std::wstring& title);
+std::wstring pickFolder(const std::wstring& title, HWND owner = nullptr);
 struct MenuItem { int cmd; std::wstring label; bool checked = false; bool enabled = true; };
 int popup(const std::vector<MenuItem>& items, POINT screen, bool alignRight = false);
 bool loadImage(const std::wstring& path, Pixels& out, int* orientation = nullptr, bool metaOnly = false, int frame = 0);
@@ -237,6 +241,9 @@ void cmd(int id);
 void updateUi();
 void openPath(const std::wstring& p);
 void openMany(const std::vector<std::wstring>& v);  // PDF mở thành thẻ, ảnh được ghép thành một PDF
+void bookmarkAdd(int page, double y, std::wstring name);  // y: toạ độ trang, -1: đầu trang
+void bookmarkRename(int index);
+void bookmarkDelete(int index);
 void layoutMain();
 void status(const std::wstring& s);
 void openUri(const std::string& u);

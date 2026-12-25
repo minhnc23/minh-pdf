@@ -68,7 +68,7 @@ struct AnnotInfo {
     double fontSize = 0;
     bool movable = false;
 };
-struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; double y = -1; };  // y: toạ độ trang, -1 nếu không rõ
+struct OutlineItem { std::wstring title; int page = -1; int depth = 0; bool open = false; double y = -1; std::string uri; };  // y: toạ độ trang, -1 nếu không rõ; page = -1: không trỏ tới trang (uri nếu là liên kết web)
 struct Hit { int page = 0, start = 0, count = 0; std::wstring before, match, after; };
 struct LinkInfo { int page = -1; std::string uri; bool ok = false; };
 // Kết quả nhận dạng chữ; toạ độ trong [0,1] theo khung trang, gốc trên trái.
@@ -124,7 +124,7 @@ public:
     std::vector<AnnotInfo> annots(int page);
     int hitAnnot(int page, PtD at, double tol);
     bool removeAnnot(int page, int index);
-    bool setAnnotText(int page, int index, const std::wstring& text);
+    bool setAnnotText(int page, int index, const std::wstring& text, bool undoStep = true);
     bool moveAnnot(int page, int index, RcD rect);
     bool flatten();
     bool addTextLayer(const std::vector<OcrPage>& pages);  // chữ vô hình đè lên ảnh scan để tìm và sao chép
@@ -140,6 +140,7 @@ public:
 
     // Đọc
     std::wstring pageText(int page);
+    std::wstring lineAt(int page, PtD at, double* top);  // dòng chữ tại điểm bấm, rỗng nếu không có
     std::wstring rangeText(int page, int start, int count);
     int charAt(int page, PtD at, bool nearest);
     std::vector<RcD> rangeRects(int page, int start, int count);

@@ -977,9 +977,9 @@ bool Doc::removeAnnot(int pg, int idx) {
     touch(pg);
     return true;
 }
-bool Doc::setAnnotText(int pg, int idx, const std::wstring& t) {
+bool Doc::setAnnotText(int pg, int idx, const std::wstring& t, bool undoStep) {
     PdfLock l;
-    pushUndo();
+    if (undoStep) pushUndo();
     FPDF_ANNOTATION a = FPDFPage_GetAnnot(page(pg), idx);
     if (!a) return false;
     bool ok = FPDFAnnot_SetStringValue(a, "Contents", W(t));
@@ -1263,6 +1263,18 @@ LinkInfo Doc::linkAt(int pg, PtD at) {
     return r;
 }
 
+std::wstring Doc::lineAt(int pg, PtD at, double* top) {
+    PdfLock l;
+    FPDF_TEXTPAGE t = text(pg);
+    int c = charAt(pg, at, false);
+    if (!t || c < 0) return {};
+    auto brk = [&](int i) { unsigned u = FPDFText_GetUnicode(t, i); return u == '\r' || u == '\n'; };
+    int a = c, b = c, n = FPDFText_CountChars(t);
+    while (a > 0 && !brk(a - 1)) --a;
+    while (b < n && !brk(b)) ++b;
+    for (auto& r : rangeRects(pg, a, b - a)) *top = std::max(*top, r.t);
+    return rangeText(pg, a, b - a);
+}
 std::vector<OutlineItem> Doc::outline() {
     PdfLock l;
     std::vector<OutlineItem> v;
@@ -1273,7 +1285,14 @@ std::vector<OutlineItem> Doc::outline() {
             o.title = readWide([&](FPDF_WCHAR* p, unsigned long n) { return FPDFBookmark_GetTitle(b, p, n); });
             FPDF_DEST ds = FPDFBookmark_GetDest(d, b);
             if (!ds)
-                if (FPDF_ACTION ac = FPDFBookmark_GetAction(b); ac && FPDFAction_GetType(ac) == PDFACTION_GOTO) ds = FPDFAction_GetDest(d, ac);
+                if (FPDF_ACTION ac = FPDFBookmark_GetAction(b)) {
+                    if (FPDFAction_GetType(ac) == PDFACTION_GOTO) ds = FPDFAction_GetDest(d, ac);
+                    else if (FPDFAction_GetType(ac) == PDFACTION_URI) {
+                        o.uri.resize(FPDFAction_GetURIPath(d, ac, nullptr, 0));
+                        FPDFAction_GetURIPath(d, ac, o.uri.data(), (unsigned long)o.uri.size());
+                        while (!o.uri.empty() && !o.uri.back()) o.uri.pop_back();
+                    }
+                }
             if (ds) {
                 o.page = FPDFDest_GetDestPageIndex(d, ds);
                 FPDF_BOOL hx = 0, hy = 0, hz = 0;

@@ -70,7 +70,7 @@ static void setScroll(double y) {
     SetScrollInfo(hSide, SB_VERT, &s, TRUE);
     InvalidateRect(hSide, nullptr, FALSE);
 }
-void sideRefresh() { if (g_sidePanel >= 0) setScroll(scroll()); }
+void sideRefresh() { setScroll(scroll()); }  // thanh bên đang thu gọn thì nội dung cao 0, thanh cuộn tự ẩn
 static void ensure(int y, int h) {
     RECT r = listRect();
     int v = r.bottom - r.top;
@@ -423,6 +423,7 @@ static void click(int x, int y) {
         auto& o = t->outline[k];
         int ix = strip() + S(8) + std::min(o.depth, 8) * S(14);
         if (hasKids(*t, k) && x < ix + S(18)) { o.open = !o.open; sideRefresh(); return; }
+        if (o.page < 0 && !o.uri.empty()) openUri(o.uri);
         if (o.page >= 0) {
             double v = 0;
             if (o.y >= 0) { PtD u = t->doc->unitToPage(o.page, t->rot).inverse().map(0, o.y); if (t->rot == 0) v = std::clamp(u.y, 0.0, 1.0); }
@@ -439,17 +440,28 @@ static void click(int x, int y) {
 static void context(int x, int y) {
     Tab* t = tab();
     int i = rowAt(x, y);
-    if (!t || i < 0) return;
     POINT p{x, y};
     ClientToScreen(hSide, &p);
+    if (t && g_sidePanel == 1 && x >= strip()) {
+        auto rows = outlineRows(*t);
+        int k = i >= 0 ? rows[i] : -1;
+        std::vector<MenuItem> m;
+        if (k >= 0) m = {{C_RENBM, T(L"Đổi tên…", L"Rename…")}, {C_DELBM, hasKids(*t, k) ? T(L"Xoá, gồm cả mục con", L"Delete with sub-items") : T(L"Xoá", L"Delete")}, {0, L""}};
+        m.push_back({C_ADDBM, T(L"Thêm bookmark cho trang đang xem…\tCtrl+Shift+B", L"Add bookmark for current page…\tCtrl+Shift+B")});
+        m.push_back({C_OUTLINE, t->outline.empty() ? T(L"Tạo từ nội dung…", L"Create from content…") : T(L"Sửa cả danh sách…", L"Edit the whole list…")});
+        int c = popup(m, p);
+        if (c == C_RENBM) bookmarkRename(k); else if (c == C_DELBM) bookmarkDelete(k); else if (c) cmd(c);
+        return;
+    }
+    if (!t || i < 0) return;
     if (g_sidePanel == 0) {
         if (!t->thumbSel.count(i)) t->thumbSel = {i};
         t->thumbAnchor = i;
         sideRefresh();
-        int c = popup({{C_ROTL, T(L"Xoay trái", L"Rotate left")}, {C_ROTR, T(L"Xoay phải", L"Rotate right")}, {0, L""}, {C_INSBLANK, T(L"Chèn trang trắng", L"Insert blank page")},
-                       {C_INSFILE, T(L"Chèn trang từ file…", L"Insert from file…")}, {C_EXTRACT, T(L"Trích trang ra file mới…", L"Extract to new file…")}, {0, L""},
+        int c = popup({{C_ROTL, T(L"Xoay trái", L"Rotate left")}, {C_ROTR, T(L"Xoay phải", L"Rotate right")}, {C_ROTPAGES, T(L"Xoay trang…", L"Rotate pages…")}, {0, L""}, {C_INSBLANK, T(L"Chèn trang trắng", L"Insert blank page")},
+                       {C_INSFILE, T(L"Chèn trang từ file…", L"Insert from file…")}, {C_EXTRACT, T(L"Trích trang ra file mới…", L"Extract to new file…")}, {C_SPLIT, T(L"Tách ra file, chọn tên và nơi lưu…", L"Split to a file…")}, {0, L""}, {C_ADDBM, T(L"Thêm bookmark cho trang này…", L"Add bookmark for this page…")}, {0, L""},
                        {C_DELPAGES, T(L"Xoá trang", L"Delete pages"), false, (int)t->thumbSel.size() < t->doc->pageCount()}}, p);
-        if (c) cmd(c);
+        if (c == C_ADDBM) bookmarkAdd(i, -1, L""); else if (c) cmd(c);
     } else if (g_sidePanel == 2) {
         viewSelectAnnot(t->notes[i]);
         sideRefresh();

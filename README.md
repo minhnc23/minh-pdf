@@ -10,10 +10,10 @@ Phần mềm đọc, chú thích và sắp xếp PDF cho Windows 10/11 (64-bit).
 - **Tìm và sao chép:** tìm tiếng Việt có dấu hoặc không dấu, chọn chữ qua nhiều trang, chụp vùng thành ảnh.
 - **Chú thích:** tô sáng chữ hoặc một vùng bất kỳ, gạch chân, gạch ngang, gạch sóng, ghi chú, chữ, bút vẽ, hình, mũi tên, ảnh, chữ ký vẽ tay, tẩy, hoàn tác.
 - **Biểu mẫu:** điền ô chữ, ô chọn; làm phẳng.
-- **Trang:** xoay, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách, ghép.
+- **Trang:** xoay cả tài liệu hoặc chỉ các trang đang chọn, xoá, kéo thả sắp xếp, chèn trang trắng, PDF hoặc ảnh, trích, tách từ trang đến trang, chia đều, ghép.
 - **Scan sang PDF:** chọn hoặc kéo thả nhiều ảnh, TIFF nhiều trang; làm sạch nền giấy, đen trắng, khổ A4.
 - **Nhận dạng chữ (OCR):** tiếng Việt và tiếng Anh, chạy ngay trên máy, không gửi file đi đâu; trang scan tìm và sao chép chữ được.
-- **Bookmark:** tự tạo mục lục từ chương, mục, điều, phụ lục hoặc trang mục lục in sẵn; xem lại và sửa trước khi ghi.
+- **Bookmark:** tự tạo mục lục từ chương, mục, điều, phụ lục hoặc trang mục lục in sẵn; xem lại và sửa trước khi ghi. Chuột phải vào trang để thêm bookmark tại chỗ đó, chuột phải vào bookmark để đổi tên hoặc xoá.
 - **Trợ lý:** hỏi, tóm tắt, dịch tài liệu qua Claude Code (xem bên dưới).
 - **Khác:** in, xuất PNG và chữ, file đính kèm, bỏ mật khẩu (khi có quyền), đo khoảng cách.
 

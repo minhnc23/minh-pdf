@@ -155,7 +155,12 @@ int popup(const std::vector<MenuItem>& items, POINT p, bool right) {
 
 // ---------------------------------------------------------------- hộp thoại động
 
-struct FormState { std::vector<Field>* f; std::vector<HWND> ctl; bool done = false, ok = false; };
+struct FormState { std::vector<Field>* f; std::vector<HWND> ctl; bool done = false, ok = false, ready = false; };
+static std::wstring windowText(HWND c) {
+    std::wstring s(GetWindowTextLengthW(c) + 1, 0);
+    s.resize(GetWindowTextW(c, s.data(), (int)s.size()));
+    return s;
+}
 static LRESULT CALLBACK formProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     auto* s = (FormState*)GetWindowLongPtrW(h, GWLP_USERDATA);
     if (m == WM_COMMAND && s && HIWORD(w) == BN_CLICKED && (LOWORD(w) == IDOK || LOWORD(w) == IDCANCEL)) {
@@ -166,19 +171,33 @@ static LRESULT CALLBACK formProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 HWND c = s->ctl[i];
                 if (f.type == Field::Check) f.sel = SendMessageW(c, BM_GETCHECK, 0, 0) == BST_CHECKED;
                 else if (f.type == Field::Combo) f.sel = (int)SendMessageW(c, CB_GETCURSEL, 0, 0);
-                else if (f.type != Field::Label) {
-                    f.value.resize(GetWindowTextLengthW(c) + 1);
-                    f.value.resize(GetWindowTextW(c, f.value.data(), (int)f.value.size()));
-                }
+                else if (f.type != Field::Label) f.value = windowText(c);
             }
         s->done = true;
+        return 0;
+    }
+    if (m == WM_COMMAND && s && s->ready && HIWORD(w) == EN_CHANGE) {
+        s->ready = false;  // các thay đổi do phần mềm ghi vào ô không tính là người dùng sửa
+        std::vector<std::wstring> v;
+        for (size_t i = 0; i < s->ctl.size(); ++i) {
+            v.push_back(windowText(s->ctl[i]));
+            if (s->ctl[i] == (HWND)l) (*s->f)[i].touched = true;
+        }
+        for (size_t i = 0; i < s->ctl.size(); ++i)
+            if (Field& f = (*s->f)[i]; f.derive && !f.touched) SetWindowTextW(s->ctl[i], f.derive(v).c_str());
+        s->ready = true;
+        return 0;
+    }
+    if (m == WM_COMMAND && s && HIWORD(w) == BN_CLICKED && LOWORD(w) >= 1000 && LOWORD(w) - 1000u < s->ctl.size()) {
+        std::wstring d = pickFolder((*s->f)[LOWORD(w) - 1000].label, h);
+        if (!d.empty()) SetWindowTextW(s->ctl[LOWORD(w) - 1000], d.c_str());
         return 0;
     }
     if (m == WM_CLOSE && s) { s->done = true; return 0; }
     if (m == WM_CTLCOLORSTATIC) { SetBkMode((HDC)w, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_WINDOW); }
     return DefWindowProcW(h, m, w, l);
 }
-bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const std::wstring& okText) {
+bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const std::wstring& okText, const std::wstring& cancelText) {
     static bool reg = false;
     if (!reg) {
         WNDCLASSW c{};
@@ -229,9 +248,10 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
             SendMessageW(c, CB_SETCURSEL, f.sel, 0);
             y += S(38);
         } else {
-            bool multi = f.type == Field::Multi;
+            bool multi = f.type == Field::Multi, dir = f.type == Field::Folder;
             int hh = multi ? S(f.rows ? f.rows * 17 : 120) : S(26);
-            c = add(L"EDIT", f.value, WS_TABSTOP | (multi ? ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL) | (f.type == Field::Pass ? ES_PASSWORD : 0), pad, y, cw, hh, id, WS_EX_CLIENTEDGE);
+            c = add(L"EDIT", f.value, WS_TABSTOP | (multi ? ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL | WS_VSCROLL : ES_AUTOHSCROLL) | (f.type == Field::Pass ? ES_PASSWORD : 0), pad, y, dir ? cw - S(88) : cw, hh, id, WS_EX_CLIENTEDGE);
+            if (dir) add(L"BUTTON", T(L"Chọn…", L"Browse…"), WS_TABSTOP, pad + cw - S(80), y, S(80), hh, 1000 + (int)st.ctl.size());
             SendMessageW(c, EM_SETLIMITTEXT, 0, 0);
             SendMessageW(c, EM_SETSEL, 0, f.rows ? 0 : -1);  // danh sách dài: không bôi đen sẵn kẻo gõ nhầm là mất
             y += hh + S(12);
@@ -243,13 +263,14 @@ bool form(HWND owner, const std::wstring& title, std::vector<Field>& fs, const s
     y += S(4);
     int bw = S(96), bh = S(30);
     HWND okb = add(L"BUTTON", okText, BS_DEFPUSHBUTTON | WS_TABSTOP, W - pad - bw * 2 - S(8), y, bw, bh, IDOK);
-    add(L"BUTTON", T(L"Huỷ", L"Cancel"), WS_TABSTOP, W - pad - bw, y, bw, bh, IDCANCEL);
+    add(L"BUTTON", cancelText.empty() ? T(L"Huỷ", L"Cancel") : cancelText, WS_TABSTOP, W - pad - bw, y, bw, bh, IDCANCEL);
     y += bh + pad;
     RECT r{0, 0, W, y}, o{};
     AdjustWindowRectEx(&r, WS_POPUP | WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME);
     GetWindowRect(owner, &o);
     SetWindowPos(h, nullptr, (o.left + o.right - (r.right - r.left)) / 2, std::max(0L, (o.top + o.bottom - (r.bottom - r.top)) / 2), r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_SHOWWINDOW);
     EnableWindow(owner, FALSE);
+    st.ready = true;
     SetFocus(first ? first : okb);
     MSG m;
     while (!st.done && GetMessageW(&m, nullptr, 0, 0) > 0) {
@@ -291,9 +312,9 @@ std::wstring pickSave(const std::wstring& name, const wchar_t* filter, const wch
     o.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST;
     return GetSaveFileNameW(&o) ? b.data() : L"";
 }
-std::wstring pickFolder(const std::wstring& title) {
+std::wstring pickFolder(const std::wstring& title, HWND owner) {
     BROWSEINFOW b{};
-    b.hwndOwner = hMain;
+    b.hwndOwner = owner ? owner : hMain;
     b.lpszTitle = title.c_str();
     b.ulFlags = BIF_NEWDIALOGSTYLE | BIF_RETURNONLYFSDIRS;
     wchar_t p[MAX_PATH] = L"";

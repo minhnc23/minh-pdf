@@ -573,25 +573,28 @@ void viewSelectAll() {
     t->selC1 = std::max(0, (tp ? FPDFText_CountChars(tp) : 1) - 1);
     viewInvalidate();
 }
+static void askName(const std::vector<std::pair<int, int>>& made);  // trang, chỉ số
 bool viewApplyMark(Mark m) {
     Tab* t = tab();
     if (!t || t->selP0 < 0) return false;
-    PdfLock l;
-    bool any = false;
+    std::vector<std::pair<int, int>> made;
     int p0 = std::min(t->selP0, t->selP1), p1 = std::max(t->selP0, t->selP1);
     if (p1 - p0 > 200) return false;
     for (int p = p0; p <= p1; ++p) {
         int a, n;
         if (!selRange(*t, p, a, n)) continue;
-        if (t->doc->addMark(p, m, t->doc->rangeRects(p, a, n), m == Mark::Highlight ? g_markColor : g_color, t->doc->rangeText(p, a, n).substr(0, 500)) >= 0) {
-            any = true;
+        PdfLock l;
+        int i = t->doc->addMark(p, m, t->doc->rangeRects(p, a, n), m == Mark::Highlight ? g_markColor : g_color, t->doc->rangeText(p, a, n).substr(0, 500));
+        if (i >= 0) {
+            made.push_back({p, i});
             sidePageEdited(p);
         }
     }
     t->selP0 = -1;
     viewInvalidate();
     updateUi();
-    return any;
+    askName(made);
+    return !made.empty();
 }
 
 // ---------------------------------------------------------------- chú thích
@@ -610,6 +613,22 @@ static void selectAnnot(int pg, int idx) {
 }
 static void edited(int pg) {
     sidePageEdited(pg);
+    viewInvalidate();
+    updateUi();
+}
+// Hỏi tên cho chú thích vừa tạo. Bỏ qua thì giữ nguyên; Ctrl+Z một lần là bỏ cả chú thích lẫn tên.
+static void askName(const std::vector<std::pair<int, int>>& made) {
+    Tab* t = tab();
+    if (!t || !g_askName || made.empty() || made[0].second < 0) return;
+    selectAnnot(made[0].first, made[0].second);
+    std::wstring old = t->ann.text;
+    for (auto& c : old) if (c < 32) c = L' ';
+    std::vector<Field> f{{Field::Edit, T(L"Tên hoặc nội dung chú thích:", L"Name or note:"), old}, {Field::Check, T(L"Luôn hỏi khi thêm chú thích", L"Always ask when adding annotations"), L"", {}, 1}};
+    bool ok = form(hMain, T(L"Đặt tên chú thích", L"Name this annotation"), f, T(L"Lưu", L"Save"), T(L"Bỏ qua", L"Skip"));
+    if (ok && !f[1].sel) { setAskName(false); status(T(L"Đã tắt. Bật lại trong Cài đặt.", L"Turned off. Turn it back on in Settings.")); }
+    if (ok && f[0].value != old)
+        for (auto& [p, i] : made) { t->doc->setAnnotText(p, i, f[0].value, false); edited(p); }
+    t->ann = {};
     viewInvalidate();
     updateUi();
 }
@@ -1021,12 +1040,13 @@ static void lUp(int x, int y) {
             a = m.map(a.x, a.y);
             b = m.map(b.x, b.y);
             RcD r{std::min(a.x, b.x), std::max(a.y, b.y), std::max(a.x, b.x), std::min(a.y, b.y)};
-            if (r.r - r.l > 1 && r.t - r.b > 1) { t->doc->addMark(dragPos.page, Mark::Highlight, {r}, g_markColor, L""); edited(dragPos.page); }
+            if (r.r - r.l > 1 && r.t - r.b > 1) { int i = t->doc->addMark(dragPos.page, Mark::Highlight, {r}, g_markColor, L""); edited(dragPos.page); askName({{dragPos.page, i}}); }
             break;
         }
         Shape s = g_tool == Tool::Rect ? Shape::Rect : g_tool == Tool::Ellipse ? Shape::Ellipse : g_tool == Tool::Line ? Shape::Line : Shape::Arrow;
-        t->doc->addShape(dragPos.page, s, {{dragPos.p, posAt(e.x, e.y, dragPos.page).p}}, g_color, g_width);
+        int i = t->doc->addShape(dragPos.page, s, {{dragPos.p, posAt(e.x, e.y, dragPos.page).p}}, g_color, g_width);
         edited(dragPos.page);
+        askName({{dragPos.page, i}});
         break;
     }
     case Drag::MoveAnn: case Drag::SizeAnn:
@@ -1072,9 +1092,16 @@ static void context(int x, int y) {
              {0, L""}, {C_PRINT, T(L"In…", L"Print…")}, {C_PROPS, T(L"Thông tin tài liệu", L"Document properties")}};
         if (g_full) m.push_back({C_FULL, T(L"Thoát toàn màn hình", L"Exit full screen")});
     }
+    if (p.page >= 0) { m.push_back({0, L""}); m.push_back({C_ADDBM, T(L"Thêm bookmark tại đây…", L"Add bookmark here…")}); }
     POINT s{x, y};
     ClientToScreen(hView, &s);
-    if (int c = popup(m, s)) cmd(c);
+    int c = popup(m, s);
+    if (c == C_ADDBM) {
+        // Tên gợi ý: đoạn đang chọn, hoặc dòng chữ ngay chỗ bấm.
+        double top = p.p.y;
+        std::wstring line = t->doc->lineAt(p.page, p.p, &top), sel = viewSelText();
+        bookmarkAdd(p.page, top + 6, sel.empty() ? line : sel);
+    } else if (c) cmd(c);
 }
 static void wheel(int delta, bool horz) {
     Tab* t = tab();

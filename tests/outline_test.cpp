@@ -31,8 +31,12 @@ int wmain(int argc, wchar_t** argv) {
         auto e = std::make_shared<Doc>();
         CHECK(e->open(f, "") == OpenResult::Ok && dump(e->outline()) == got && e->outline()[1].y > 0);
         // Thay bằng mục lục khác, rồi xoá hết, rồi hoàn tác.
-        std::vector<OutlineItem> w{{L"Một (a) \\ <b>", 0, 0, true}, {L"Hai", 1, 1, false}};
+        std::vector<OutlineItem> w{{L"Một (a) \\ <b>", 0, 0, true, 700}, {L"Hai", 1, 1, false}, {L"Web", -1, 0, false, -1, "https://example.com/a(b)?x=1"}};
         CHECK(e->setOutline(w) && dump(e->outline()) == dump(w));
+        // Ghi lại nhiều lần không làm lệch vị trí hay mất liên kết web.
+        for (int i = 0; i < 3; ++i) CHECK(e->setOutline(e->outline()));
+        CHECK(e->outline()[0].y == 700 && e->outline()[2].uri == w[2].uri);
+        for (int i = 0; i < 3; ++i) CHECK(e->undo());
         CHECK(e->setOutline({}) && e->outline().empty());
         CHECK(e->undo() && dump(e->outline()) == dump(w) && e->undo() && dump(e->outline()) == got);
         CHECK(e->rotatePages({0}, 1) && dump(e->outline()) == got);

@@ -346,6 +346,7 @@ std::vector<OutlineItem> Doc::guessOutline() {
         while (!st.empty() && st.back() >= rank[i]) st.pop_back();
         out[i].depth = (int)st.size();
         out[i].open = st.empty();
+        if (out[i].y >= 0) out[i].y += 6;  // chừa một khoảng nhỏ phía trên tiêu đề
         st.push_back(rank[i]);
     }
     return out;
@@ -498,6 +499,12 @@ struct Raw {
         return true;
     }
 };
+std::string hexBytes(const std::string& s) {
+    std::string r = "<";
+    char h[4];
+    for (unsigned char c : s) { snprintf(h, 4, "%02X", c); r += h; }
+    return r + ">";
+}
 std::string hexText(const std::wstring& s) {
     std::string r = "<FEFF";
     char h[8];
@@ -561,8 +568,8 @@ bool Doc::setOutline(const std::vector<OutlineItem>& items) {
         const OutlineItem& o = items[i];
         int p = std::clamp(o.page, 0, pageCount() - 1);
         char y[32] = "null";
-        if (o.y >= 0 && FPDFPage_GetRotation(page(p)) == 0) snprintf(y, 32, "%d", (int)std::ceil(o.y + 6));
-        std::string s = "<< /Title " + hexText(o.title) + " /Parent " + (par[i] >= 0 ? ref(par[i]) : std::to_string(first) + " 0 R") + " /Dest [" + std::to_string(pg[p]) + " 0 R /XYZ null " + y + " null]";
+        if (o.y >= 0 && FPDFPage_GetRotation(page(p)) == 0) snprintf(y, 32, "%d", (int)std::ceil(o.y));
+        std::string s = "<< /Title " + hexText(o.title) + " /Parent " + (par[i] >= 0 ? ref(par[i]) : std::to_string(first) + " 0 R") + (o.page >= 0 ? " /Dest [" + std::to_string(pg[p]) + " 0 R /XYZ null " + y + " null]" : o.uri.empty() ? "" : " /A << /S /URI /URI " + hexBytes(o.uri) + " >>");
         if (prev[i] >= 0) s += " /Prev " + ref(prev[i]);
         if (next[i] >= 0) s += " /Next " + ref(next[i]);
         if (kid[i] >= 0) s += " /First " + ref(kid[i]) + " /Last " + ref(lastKid[i]) + " /Count " + std::to_string(o.open ? vis[i] : -vis[i]);
@@ -595,7 +602,7 @@ bool Doc::setOutline(const std::vector<OutlineItem>& items) {
         if (probe.openBytes(b, "") != OpenResult::Ok || probe.pageCount() != pageCount()) return false;
         auto v = probe.outline();
         if (v.size() != items.size()) return false;
-        for (int i = 0; i < n; ++i) if (v[i].title != items[i].title || v[i].page != std::clamp(items[i].page, 0, pageCount() - 1)) return false;
+        for (int i = 0; i < n; ++i) if (v[i].title != items[i].title || v[i].uri != items[i].uri || v[i].page != std::clamp(items[i].page, -1, pageCount() - 1)) return false;
     }
     pushUndo();
     int rev = nextRev_++;
